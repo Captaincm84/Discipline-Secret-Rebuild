@@ -1,0 +1,10 @@
+project_id = "discipline-secrets"
+
+[functions.razorpay-create-order]
+verify_jwt = true
+
+[functions.razorpay-verify-payment]
+verify_jwt = true
+
+[functions.razorpay-webhook]
+verify_jwt = false
