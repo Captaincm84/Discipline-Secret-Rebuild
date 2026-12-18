@@ -39,6 +39,10 @@ function Widget({ widget, symbol }: { widget: typeof widgets[number]; symbol?: s
   }, [widget, symbol]);
   return <div className="market-widget-viewport bg-[#0b0e11]"><div ref={ref} className="tradingview-widget-container market-widget-frame" /></div>;
 }
+export function NewsMarketWidget({ kind }: { kind: "stories" | "calendar" }) {
+  const widget = kind === "stories" ? widgets[4] : widgets[5];
+  return <Widget key={widget.script} widget={widget} />;
+}
 export function MarketOverview() {
   const [selected, setSelected] = useState(0);
   const [symbol, setSymbol] = useState<string>("OANDA:XAUUSD");
