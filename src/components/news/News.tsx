@@ -42,7 +42,7 @@ function ForexNews({ topStories = false }: { topStories?: boolean }) {
           const doc = new DOMParser().parseFromString(feed.xml, "text/xml");
           return Array.from(doc.querySelectorAll("item")).map(item => ({ title: item.querySelector("title")?.textContent || "", url: item.querySelector("link")?.textContent || "", domain: new URL(feed.url).hostname, seendate: "" , published: item.querySelector("pubDate")?.textContent || "" }));
         });
-        if (active) { setSource(data.source); setItems((data.articles || releases.map(item => ({...item, seendate: item.published ? new Date(item.published).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "") : ""}))).filter((item) => item.title && item.url)); }
+        if (active) { setSource(data.source); setItems((data.articles || releases.map(item => ({...item, seendate: item.published && Number.isFinite(Date.parse(item.published)) ? new Date(item.published).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "") : ""}))).filter((item) => item.title && item.url).slice(0, 10)); }
       } catch (cause) { if (active) setError(cause instanceof Error ? cause.message : "Could not load market news."); }
       finally { if (active) setLoading(false); }
     };
@@ -79,7 +79,6 @@ function ForexNews({ topStories = false }: { topStories?: boolean }) {
       {loading && <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Loading headlines…</div>}
       {!loading && !error && !ordered.length && <p className="p-8 text-center text-sm text-muted-foreground">No stories match this filter.</p>}
     </div>
-    {!topStories && visible < ordered.length && <button onClick={()=>setVisible((count)=>count+20)} className="w-full rounded-md border border-border px-3 py-2 text-sm hover:bg-surface-alt">Load more ({ordered.length-visible} remaining)</button>}
     <p className="text-[11px] text-muted-foreground">When the headline provider is unavailable, official economic releases are shown. Release dates may extend beyond the selected range.</p>
   </div>;
 }
@@ -92,7 +91,7 @@ export function News() {
       {tabs.map(tab => <button key={tab} role="tab" aria-selected={selected === tab} onClick={() => setSelected(tab)} className={cn("shrink-0 border-b-2 px-4 py-3 text-sm font-medium", selected === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}
     </div>
     <div role="tabpanel" aria-label={selected}>
-      {selected === "Forex News" ? <ForexNews /> : selected === "Top Stories" ? <ForexNews topStories /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind="calendar" /></div>}
+      {selected === "Forex News" ? <ForexNews /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind={selected === "Top Stories" ? "stories" : "calendar"} /></div>}
     </div>
   </section>;
 }
