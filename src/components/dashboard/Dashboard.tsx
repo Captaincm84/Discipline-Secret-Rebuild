@@ -16,7 +16,7 @@ import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 
 const navMain: [string, LucideIcon][] = [
   ["Home", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
-  ["TradingView Charts", CandlestickChart], ["News", Newspaper], ["To-Do List", ListTodo],
+  ["TradingView Charts", CandlestickChart], ["Market Overview", BarChart3], ["News", Newspaper], ["To-Do List", ListTodo],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Users], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
@@ -84,7 +84,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Home" | "Journal" | "Analytics" | "TradingView Charts" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Panel";
+type DashboardPage = "Home" | "Journal" | "Analytics" | "TradingView Charts" | "Market Overview" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Panel";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const [active, setActive] = useState("Home");

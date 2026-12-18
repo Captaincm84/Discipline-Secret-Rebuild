@@ -3,6 +3,12 @@ import { ArrowUpRight, LoaderCircle, Newspaper, RefreshCw, Search } from "lucide
 import { cn } from "@/lib/utils";
 
 type NewsItem = { url: string; title: string; domain: string; seendate: string; sourcecountry?: string };
+type Priority = "High" | "Medium" | "Low";
+function storyMeta(title: string): { priority: Priority; category: string } {
+  if (/rate decision|interest rate|fomc|central bank|inflation|payroll|cpi/i.test(title)) return { priority: "High", category: "Central Banks & Economy" };
+  if (/forex|currency|dollar|euro|yen|exchange rate/i.test(title)) return { priority: "Medium", category: "Forex" };
+  return { priority: "Low", category: "Economic Releases" };
+}
 const queryByCategory = { Forex: 'forex' } as const;
 type Category = keyof typeof queryByCategory;
 const timeRanges = { "24 hours": "1d", "7 days": "7d", "30 days": "30d" } as const;
@@ -16,6 +22,7 @@ export function News() {
   const [category, setCategory] = useState<Category>("Forex");
   const [range, setRange] = useState<TimeRange>("7 days");
   const [source, setSource] = useState("");
+  const [priority, setPriority] = useState<"All News" | Priority>("All News");
   const [items, setItems] = useState<NewsItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -40,19 +47,33 @@ export function News() {
     };
     void load(); return () => { active = false; };
   }, [category, range, version]);
-  const ordered = useMemo(() => items.filter((item) => `${item.title} ${item.domain}`.toLowerCase().includes(query.toLowerCase())), [items, query]);
-  useEffect(() => setVisible(20), [category, range, query]);
+  const ordered = useMemo(() => items.filter((item) => `${item.title} ${item.domain}`.toLowerCase().includes(query.toLowerCase()) && (priority === "All News" || storyMeta(item.title).priority === priority)), [items, query, priority]);
+  useEffect(() => setVisible(20), [category, range, query, priority]);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><div className="flex items-center gap-2"><Newspaper className="size-5 text-info"/><h2 className="text-lg font-semibold">Forex News</h2></div><p className="mt-1 text-xs text-muted-foreground">Market headlines and economic releases {source && `· ${source}`}</p></div>
       <label className="relative w-full sm:w-56"><Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search news" aria-label="Search news" className="w-full rounded-md border border-input bg-background py-2 pl-8 pr-3 text-sm outline-none focus:ring-1 focus:ring-primary"/></label>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap gap-2">{(["All News", "High", "Medium", "Low"] as const).map(value => <button key={value} onClick={() => setPriority(value)} className={cn("rounded-md border px-3 py-1.5 text-xs font-medium", priority === value ? "border-primary bg-primary text-primary-foreground" : value === "High" ? "border-loss/50 text-loss" : value === "Medium" ? "border-warning/50 text-warning" : value === "Low" ? "border-profit/50 text-profit" : "border-border text-muted-foreground")}>{value}</button>)}</div>
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="News market filter">{(Object.keys(queryByCategory) as Category[]).map((value) => <button key={value} role="tab" aria-selected={category === value} onClick={() => setCategory(value)} className={cn("rounded-md border px-3 py-1.5 text-xs font-medium", category === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-surface-alt")}>{value}</button>)}</div>
       <div className="flex items-center gap-2"><select aria-label="News time range" value={range} onChange={(event)=>setRange(event.target.value as TimeRange)} className="rounded-md border border-border bg-card px-2 py-1.5 text-xs">{Object.keys(timeRanges).map((value)=><option key={value}>{value}</option>)}</select><button onClick={()=>setVersion((value)=>value+1)} disabled={loading} aria-label="Refresh news" className="rounded-md border border-border p-2 hover:bg-surface-alt disabled:opacity-50"><RefreshCw className={cn("size-4",loading&&"animate-spin")}/></button><span className="text-[11px] text-muted-foreground">{ordered.length} stories</span></div>
     </div>
     {error && <p role="alert" className="rounded-md border border-loss/30 bg-loss/10 p-3 text-xs text-loss">{error} Try Refresh in a moment.</p>}
-    <div className="space-y-2.5">{ordered.slice(0,visible).map((item) => <article key={item.url} className="min-w-0 rounded-lg border border-border bg-card p-3 sm:p-4"><div className="flex min-w-0 items-start gap-3"><div className="hidden size-10 shrink-0 items-center justify-center rounded-md border border-border bg-background sm:flex"><Newspaper className="size-5 text-info"/></div><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold leading-snug sm:text-[15px]"><a href={item.url} target="_blank" rel="noreferrer" className="hover:text-info">{item.title}</a></h3><div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"><span>{item.domain || item.sourcecountry || "News source"}</span><span aria-hidden="true">·</span><time>{dateLabel(item.seendate)}</time></div></div><a href={item.url} target="_blank" rel="noreferrer" aria-label="Open story" className="mt-1"><ArrowUpRight className="size-4 shrink-0 text-muted-foreground"/></a></div></article>)}{loading && !items.length && <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border p-8 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Loading market headlines…</div>}{!loading && !error && ordered.length === 0 && <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No stories match this filter.</div>}</div>
+    <div className="space-y-2.5">
+      {ordered.slice(0,visible).map(item => {
+        const meta = storyMeta(item.title);
+        const tone = meta.priority === "High" ? "text-loss border-loss/40" : meta.priority === "Medium" ? "text-warning border-warning/40" : "text-profit border-profit/40";
+        return <article key={item.url} className={cn("rounded-lg border border-border border-l-[3px] bg-card p-4", meta.priority === "High" ? "border-l-loss" : meta.priority === "Medium" ? "border-l-warning" : "border-l-profit")}>
+          <div className="flex items-start gap-3"><div className="hidden size-10 shrink-0 items-center justify-center rounded-md border border-border bg-background sm:flex"><Newspaper className="size-5 text-info"/></div>
+          <div className="min-w-0 flex-1"><div className="mb-2 flex flex-wrap gap-1.5 text-[10px]"><span className={cn("rounded-full border px-2 py-0.5 font-semibold",tone)}>{meta.priority} priority</span><span className="rounded-full border border-border bg-background px-2 py-0.5 text-muted-foreground">{meta.category}</span><span className="rounded-full border border-info/30 bg-info/10 px-2 py-0.5 text-info">{source}</span></div>
+          <h3 className="text-sm font-semibold"><a href={item.url} target="_blank" rel="noreferrer" className="hover:text-info">{item.title}</a></h3>
+          <p className="mt-2 text-[11px] text-muted-foreground">{item.domain} · {dateLabel(item.seendate)}</p></div><a href={item.url} target="_blank" rel="noreferrer" aria-label="Open story"><ArrowUpRight className="size-4 text-muted-foreground"/></a></div>
+        </article>;
+      })}
+      {loading && <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Loading headlines…</div>}
+      {!loading && !error && !ordered.length && <p className="p-8 text-center text-sm text-muted-foreground">No stories match this filter.</p>}
+    </div>
     {visible < ordered.length && <button onClick={()=>setVisible((count)=>count+20)} className="w-full rounded-md border border-border px-3 py-2 text-sm hover:bg-surface-alt">Load more ({ordered.length-visible} remaining)</button>}
     <p className="text-[11px] text-muted-foreground">When the headline provider is unavailable, official economic releases are shown. Release dates may extend beyond the selected range.</p>
   </div>;

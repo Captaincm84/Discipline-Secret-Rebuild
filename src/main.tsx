@@ -4,6 +4,7 @@ import { Dashboard } from "@/components/dashboard/Dashboard";
 import { Journal } from "@/components/journal/Journal";
 import { Analytics } from "@/components/analytics/Analytics";
 import { TradingViewCharts } from "@/components/tradingview/TradingViewCharts";
+import { MarketOverview } from "@/components/tradingview/MarketOverview";
 import { News } from "@/components/news/News";
 import { ToDoList } from "@/components/todo/ToDoList";
 import { Membership } from "@/components/membership/Membership";
@@ -19,6 +20,6 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <AccessProvider><AuthGate><Dashboard renderPage={(page, navigate) => page === "Journal" ? <Journal onNavigate={navigate} /> : page === "Analytics" ? <Analytics onMembership={() => navigate("Membership")} /> : page === "News" ? <News /> : page === "TradingView Charts" ? <TradingViewCharts /> : page === "To-Do List" ? <ToDoList /> : page === "Membership" ? <Membership /> : page === "Tutorials" ? <Tutorials /> : page === "E-Book Store" ? <EBookStore /> : page === "Blog" ? <Blog /> : page === "Settings" ? <Settings onNavigate={navigate} /> : page === "Admin Panel" ? <AdminPanel /> : <HelpSupport onMembership={() => navigate("Membership")} />} /></AuthGate></AccessProvider>
+    <AccessProvider><AuthGate><Dashboard renderPage={(page, navigate) => page === "Journal" ? <Journal onNavigate={navigate} /> : page === "Analytics" ? <Analytics onMembership={() => navigate("Membership")} /> : page === "Market Overview" ? <MarketOverview /> : page === "News" ? <News /> : page === "TradingView Charts" ? <TradingViewCharts /> : page === "To-Do List" ? <ToDoList /> : page === "Membership" ? <Membership /> : page === "Tutorials" ? <Tutorials /> : page === "E-Book Store" ? <EBookStore /> : page === "Blog" ? <Blog /> : page === "Settings" ? <Settings onNavigate={navigate} /> : page === "Admin Panel" ? <AdminPanel /> : <HelpSupport onMembership={() => navigate("Membership")} />} /></AuthGate></AccessProvider>
   </React.StrictMode>,
 );
