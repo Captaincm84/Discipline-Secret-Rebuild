@@ -18,7 +18,7 @@ function Widget({ widget }: { widget: typeof widgets[number] }) {
     if (!root) return;
     const content = document.createElement("div");
     content.className = "tradingview-widget-container__widget";
-    content.style.height = "calc(100% - 24px)";
+    content.style.cssText = "position:relative;width:100%;flex:1 1 0;min-height:0;overflow:hidden";
     const script = document.createElement("script");
     script.src = "https://s3.tradingview.com/external-embedding/embed-widget-" + widget.script + ".js";
     script.async = true;
@@ -28,11 +28,11 @@ function Widget({ widget }: { widget: typeof widgets[number] }) {
     credit.target = "_blank";
     credit.rel = "noreferrer";
     credit.textContent = "TradingView";
-    credit.className = "text-xs text-muted-foreground";
+    credit.className = "shrink-0 px-2 py-1 text-xs text-muted-foreground";
     root.replaceChildren(content, credit, script);
     return () => root.replaceChildren();
   }, [widget]);
-  return <div ref={ref} className="tradingview-widget-container w-full bg-[#0b0e11]" style={{height: "max(520px, calc(100vh - 230px))"}} />;
+  return <div ref={ref} className="tradingview-widget-container market-widget-frame flex min-h-0 w-full flex-col bg-[#0b0e11]" style={{height: "max(520px, calc(100dvh - 150px))"}} />;
 }
 export function MarketOverview() {
   const [selected, setSelected] = useState(0);
