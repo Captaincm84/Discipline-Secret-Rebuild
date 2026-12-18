@@ -5,6 +5,7 @@ import { useAccess } from "@/components/access/AccessContext";
 import { emptyJournalDay, JOURNAL_CHANGED_EVENT, JOURNAL_STORAGE_KEY, localDateKey, readJournalStore } from "@/lib/journal-store";
 
 type Mode = "signin" | "signup" | "reset" | "new-password";
+let googleSignInInFlight: Promise<SupabaseSession> | null = null;
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const { plan, isAccessReady } = useAccess();
@@ -62,13 +63,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
       setError(decodeURIComponent(oauthError.replace(/\+/g, " ")));
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (authCode) {
+      googleSignInInFlight ??= supabaseAuth.exchangeGoogleCode(authCode);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+    if (googleSignInInFlight) {
       setBusy(true);
-      void supabaseAuth.exchangeGoogleCode(authCode).then((nextSession) => {
+      void googleSignInInFlight.then((nextSession) => {
         if (!alive) return;
         setSession(nextSession); setMode("signin"); setError(""); window.dispatchEvent(new Event("discipline-auth-changed"));
       }).catch((cause) => { if (alive) { setError(cause instanceof Error ? cause.message : "Google sign-in could not be completed."); setMode("signin"); } })
-        .finally(() => { if (alive) setBusy(false); });
-      window.history.replaceState({}, document.title, window.location.pathname);
+        .finally(() => { googleSignInInFlight = null; if (alive) setBusy(false); });
     }
     const hash = new URLSearchParams(window.location.hash.slice(1));
     const accessToken = hash.get("access_token");
