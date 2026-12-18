@@ -11,7 +11,8 @@ import { news, notifications, ranges, type Range, type Priority } from "./data";
 import { useAccess, type MembershipPlan } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
 import { isSupabaseConfigured, supabaseAuth } from "@/lib/supabase";
-import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, readJournalStore, readTodoTasks, isJournalTradeEntered } from "@/lib/journal-store";
+import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, readTodoTasks } from "@/lib/journal-store";
+import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 
 const navMain: [string, LucideIcon][] = [
   ["Home", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
@@ -99,6 +100,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [profileOpen, setProfileOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
+  const journalReport = useJournalReport();
 
   useEffect(() => {
     const refresh = () => { setJournalVersion((n) => n + 1); setTasks(readTodoTasks<HomeTask>()); };
@@ -110,30 +112,31 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     return () => { window.removeEventListener(JOURNAL_CHANGED_EVENT, refresh); window.removeEventListener(TODO_CHANGED_EVENT, refresh); window.removeEventListener("storage", refresh); window.removeEventListener("discipline-go-home", goHome); };
   }, []);
 
-  const journal = readJournalStore();
-  const todayKey = (() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`; })();
+  const todayKey = getJournalDayKey(new Date(), journalReport.resetTime);
   const startDate = new Date(`${todayKey}T12:00:00`); startDate.setDate(startDate.getDate() - Number(range) + 1);
-  const allJournalDays = Object.entries(journal.days).filter(([, value]) => !value.isSample).sort(([a],[b]) => a.localeCompare(b));
+  const groupedJournalDays = new Map<string, typeof journalReport.entries>();
+  journalReport.entries.forEach((entry) => groupedJournalDays.set(entry.date, [...(groupedJournalDays.get(entry.date) || []), entry]));
+  const allJournalDays = [...groupedJournalDays.entries()].sort(([a],[b]) => a.localeCompare(b));
   const rangeStart = `${startDate.getFullYear()}-${String(startDate.getMonth()+1).padStart(2,"0")}-${String(startDate.getDate()).padStart(2,"0")}`;
   const journalDays = allJournalDays.filter(([key]) => key >= rangeStart && key <= todayKey);
-  const journalRows = journalDays.flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((row) => ({ ...row, date })));
-  const allJournalRows = allJournalDays.flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((row) => ({ ...row, date })));
+  const journalRows = journalDays.flatMap(([, entries]) => entries.map(({trade}) => trade));
+  const allJournalRows = allJournalDays.flatMap(([date, entries]) => entries.map(({trade}) => ({ ...trade, date })));
   const dailyRows = allJournalRows.filter((row) => row.date === todayKey);
   const journalPnl = allJournalRows.reduce((sum, row) => sum + (Number(row.profit) || 0), 0);
   const todayPnl = dailyRows.reduce((sum, row) => sum + (Number(row.profit) || 0), 0);
   const winners = allJournalRows.filter((row) => row.profit > 0), losers = allJournalRows.filter((row) => row.profit < 0);
   const grossProfit = winners.reduce((sum,row)=>sum+(Number(row.profit)||0),0);
   const grossLoss = losers.reduce((sum,row)=>sum+Math.abs(Number(row.profit)||0),0);
-  const initialBalance = allJournalDays.map(([, day]) => Number(day.initialBalance)).find((value) => Number.isFinite(value) && value > 0) ?? null;
+  const initialBalance = journalReport.initialBalance;
   const currentBalance = initialBalance === null ? null : initialBalance + journalPnl;
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : null;
-  const dailyPnlValues = allJournalDays.map(([, day]) => day.rows.filter(isJournalTradeEntered)).filter((rows) => rows.length > 0).map((rows) => rows.reduce((sum, row) => sum + (Number(row.profit) || 0), 0));
+  const dailyPnlValues = allJournalDays.map(([, entries]) => entries.reduce((sum, {trade}) => sum + (Number(trade.profit) || 0), 0));
   const bestDayPnl = dailyPnlValues.length ? Math.max(...dailyPnlValues) : null;
   const worstDayPnl = dailyPnlValues.length ? Math.min(...dailyPnlValues) : null;
   let runningBalance = initialBalance;
-  const equityLine = allJournalDays.flatMap(([date, day]) => {
+  const equityLine = allJournalDays.flatMap(([date, entries]) => {
     if (runningBalance === null) return [];
-    runningBalance += day.rows.filter(isJournalTradeEntered).reduce((sum,row)=>sum+(Number(row.profit)||0),0);
+    runningBalance += entries.reduce((sum,{trade})=>sum+(Number(trade.profit)||0),0);
     if (date < rangeStart || date > todayKey) return [];
     return [{d:new Date(`${date}T12:00:00`).toLocaleDateString("en-IN",{day:"numeric",month:"short"}),v:runningBalance}];
   });
@@ -283,7 +286,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                   [ArrowDownRight, "Worst Day", worstDayPnl === null ? "—" : fmt(worstDayPnl), worstDayPnl === null ? "" : worstDayPnl > 0 ? "text-profit" : worstDayPnl < 0 ? "text-loss" : ""],
                   [Coins, "Gross Profit", fmt(grossProfit), "text-profit"], [Wallet, "Gross Loss", fmt(grossLoss), "text-loss"],
                   [Sigma, "Profit Factor", profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞", ""],
-                  [CalendarDays, "Trading Days", String(allJournalDays.filter(([,d])=>d.rows.length).length), ""],                ] as [LucideIcon, string, string, string][]).map(([I, l, v, c]) => (
+                  [CalendarDays, "Trading Days", String(allJournalDays.filter(([,entries])=>entries.length).length), ""],                ] as [LucideIcon, string, string, string][]).map(([I, l, v, c]) => (
                   <li key={l} className="flex items-center gap-3 py-2.5"><I className="size-4 text-muted-foreground" strokeWidth={1.75} /><span className="flex-1">{l}</span><span className={cn("font-semibold tabular-nums", c)}>{v}</span></li>
                 ))}
               </ul>

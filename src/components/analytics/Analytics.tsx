@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowRight, CalendarDays, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
-import { JOURNAL_CHANGED_EVENT, localDateKey, readJournalStore, isJournalTradeEntered, type JournalTrade } from "@/lib/journal-store";
+import { localDateKey, type JournalTrade } from "@/lib/journal-store";
+import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 
 type TabName = "Performance Summary" | "Visual Analytics" | "Trades Breakdown";
 const tabs: TabName[] = ["Performance Summary", "Visual Analytics", "Trades Breakdown"];
@@ -52,32 +53,29 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
   const [month, setMonth] = useState(() => { const today = new Date(); return new Date(today.getFullYear(), today.getMonth(), 1); });
   const [heatYear, setHeatYear] = useState(() => new Date().getFullYear());
   const [sessionPage, setSessionPage] = useState(0);
-  const [store, setStore] = useState(readJournalStore);
+  const report = useJournalReport();
   const [locked, setLocked] = useState<TabName | null>(null);
   const [lockedExport, setLockedExport] = useState(false);
   const { isAdmin, plan } = useAccess();
-  useEffect(() => {
-    const refresh = () => setStore(readJournalStore());
-    window.addEventListener(JOURNAL_CHANGED_EVENT, refresh);
-    window.addEventListener("storage", refresh);
-    return () => { window.removeEventListener(JOURNAL_CHANGED_EVENT, refresh); window.removeEventListener("storage", refresh); };
-  }, []);
-
-  const allDays = useMemo(() => Object.entries(store.days).filter(([, day]) => !day.isSample).sort(([a], [b]) => a.localeCompare(b)), [store]);
-  const allRows = useMemo(() => allDays.flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, trade }))), [allDays]);
+  const allRows = report.entries;
+  const allDays = useMemo(() => {
+    const grouped = new Map<string, JournalTrade[]>();
+    allRows.forEach(({date, trade}) => grouped.set(date, [...(grouped.get(date) || []), trade]));
+    return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, rows]) => [date, { rows }] as const);
+  }, [allRows]);
   const firstOfMonth = month.getFullYear() + "-" + String(month.getMonth() + 1).padStart(2, "0") + "-01";
   const lastOfMonth = localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0));
   const monthRows = allRows.filter((row) => row.date >= firstOfMonth && row.date <= lastOfMonth);
-  const todayRows = allRows.filter((row) => row.date === localDateKey());
+  const todayRows = allRows.filter((row) => row.date === getJournalDayKey(new Date(), report.resetTime));
   const winners = allRows.filter(({ trade }) => Number(trade.profit) > 0);
   const losers = allRows.filter(({ trade }) => Number(trade.profit) < 0);
   const grossProfit = winners.reduce((sum, row) => sum + Number(row.trade.profit), 0);
   const grossLoss = losers.reduce((sum, row) => sum + Math.abs(Number(row.trade.profit)), 0);
   const netPnl = grossProfit - grossLoss;
   const todayPnl = todayRows.reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0);
-  const initialBalance = allDays.map(([, day]) => Number(day.initialBalance)).find((value) => Number.isFinite(value) && value > 0) ?? null;
+  const initialBalance = report.initialBalance;
   const currentBalance = initialBalance === null ? null : initialBalance + netPnl;
-  const dailyPerformance = allDays.map(([date, day]) => { const rows = day.rows.filter(isJournalTradeEntered); return { date, pnl: rows.reduce((sum, trade) => sum + (Number(trade.profit) || 0), 0), trades: rows.length }; }).filter((row) => row.trades > 0);
+  const dailyPerformance = allDays.map(([date, day]) => ({ date, pnl: day.rows.reduce((sum, trade) => sum + (Number(trade.profit) || 0), 0), trades: day.rows.length }));
   const bestDay = dailyPerformance.length ? dailyPerformance.reduce((best, row) => row.pnl > best.pnl ? row : best) : null;
   const worstDay = dailyPerformance.length ? dailyPerformance.reduce((worst, row) => row.pnl < worst.pnl ? row : worst) : null;
   let equityPeak = initialBalance ?? 0, riskEquity = equityPeak, maxDrawdown = 0;
@@ -93,7 +91,7 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
   const sessionGroups = groupTrades(monthRows, (trade) => trade.session || "Not specified");
   const exitGroups = groupTrades(monthRows, (trade) => trade.exit || "Not specified");
   const reasonGroups = groupTrades(monthRows, (trade) => trade.reason || "Not specified");
-  const dailyRows = allDays.filter(([date]) => date >= firstOfMonth && date <= lastOfMonth).map(([date, day]) => { const rows = day.rows.filter(isJournalTradeEntered); return { date, pnl: rows.reduce((sum, trade) => sum + (Number(trade.profit) || 0), 0), trades: rows.length }; }).filter((row) => row.trades > 0);
+  const dailyRows = allDays.filter(([date]) => date >= firstOfMonth && date <= lastOfMonth).map(([date, day]) => ({ date, pnl: day.rows.reduce((sum, trade) => sum + (Number(trade.profit) || 0), 0), trades: day.rows.length }));
   let runningEquity = (initialBalance ?? 0) + allRows.filter((row) => row.date < firstOfMonth).reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0);
   const equity = dailyRows.map((row) => { runningEquity += row.pnl; return { date: new Date(row.date + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }), equity: runningEquity }; });
   const calendarDays = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();

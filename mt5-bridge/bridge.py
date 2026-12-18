@@ -129,7 +129,8 @@ def refresh_session(config: dict[str, str], session: dict[str, object]) -> dict[
     return refreshed
 
 
-def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int], account: object) -> list[dict[str, object]]:
+def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int], account: object,
+                         orders_by_ticket: dict[int, object]) -> list[dict[str, object]]:
     grouped: dict[int, list[object]] = {}
     for deal in deals:
         position_id = int(getattr(deal, "position_id", 0) or 0)
@@ -161,6 +162,9 @@ def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int],
         gross = sum(float(getattr(item, "profit", 0) or 0) for item in items)
         last_close = max(closed, key=lambda item: (int(getattr(item, "time_msc", 0)), int(item.ticket)))
         first_open = min(opened, key=lambda item: (int(getattr(item, "time_msc", 0)), int(item.ticket)))
+        opening_order = orders_by_ticket.get(int(getattr(first_open, "order", 0)))
+        close_reason = int(getattr(last_close, "reason", -1))
+        exit_type = "Stop Loss Hit" if close_reason == getattr(mt5, "DEAL_REASON_SL", object()) else "Target Hit" if close_reason == getattr(mt5, "DEAL_REASON_TP", object()) else "Manual Exit"
         account_label = f"{account.login}:{account.server}"
         rows.append({
             "external_id": f"{account_label}:{position_id}",
@@ -168,6 +172,9 @@ def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int],
             "side": "buy" if int(first_open.type) == mt5.DEAL_TYPE_BUY else "sell",
             "quantity": round(open_volume, 8), "entry_price": round(entry_price, 8), "exit_price": round(exit_price, 8),
             "fees": round(fees, 8), "pnl": round(gross + fees + swaps, 8),
+            "stop_loss": round(float(getattr(opening_order, "sl", 0) or 0), 8) if opening_order else None,
+            "take_profit": round(float(getattr(opening_order, "tp", 0) or 0), 8) if opening_order else None,
+            "trading_session": None, "reason": None, "confirmation": None, "correction": None, "exit_type": exit_type,
             "opened_at": datetime.fromtimestamp(int(first_open.time), timezone.utc).isoformat(),
             "closed_at": datetime.fromtimestamp(int(last_close.time), timezone.utc).isoformat(),
             "notes": f"Imported from MT5 position {position_id} ({account_label}); net P&L includes commission, fees, and swap.",
@@ -189,10 +196,12 @@ def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], l
     if positions is None:
         raise RuntimeError(f"MT5 open positions unavailable: {mt5.last_error()}")
     open_ids = {int(getattr(position, "identifier", 0)) for position in positions}
+    order_history = mt5.history_orders_get(end - timedelta(days=lookback_days), end)
+    orders_by_ticket = {int(order.ticket): order for order in (order_history or ())}
     user = session.get("user")
     if not isinstance(user, dict) or not user.get("id"):
         raise RuntimeError("No signed-in Supabase user was returned.")
-    rows = closed_position_rows(mt5, deals, open_ids, account)
+    rows = closed_position_rows(mt5, deals, open_ids, account, orders_by_ticket)
     for row in rows:
         row["user_id"] = user["id"]
     if dry_run:

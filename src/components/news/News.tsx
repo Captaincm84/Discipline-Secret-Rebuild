@@ -1,39 +1,60 @@
-import { useMemo, useState } from "react";
-import { ArrowUpRight, Building2, ChartNoAxesCombined, Globe2, Newspaper, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowUpRight, LoaderCircle, Newspaper, RefreshCw, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type Priority = "High" | "Medium" | "Low";
-type NewsItem = { id: number; headline: string; summary: string; category: string; time: string; priority: Priority; source: string; icon: typeof Globe2 };
-const items: NewsItem[] = [
-  { id: 1, headline: "Fed signals cautious approach on interest rates", summary: "Markets react to policymakers’ latest comments as traders reassess rate expectations.", category: "Central Banks", time: "2h ago", priority: "High", source: "Market Desk", icon: Building2 },
-  { id: 2, headline: "Oil climbs as supply outlook tightens", summary: "Crude futures edge higher amid renewed focus on global supply conditions.", category: "Commodities", time: "2h ago", priority: "High", source: "Global Markets", icon: Globe2 },
-  { id: 3, headline: "Markets end higher for a third straight session", summary: "Major indexes close in positive territory as risk appetite improves.", category: "Markets", time: "3h ago", priority: "Medium", source: "Market Desk", icon: ChartNoAxesCombined },
-  { id: 4, headline: "Technology stocks lead the day’s advance", summary: "Large-cap technology shares outperform the broader market.", category: "Equities", time: "4h ago", priority: "Low", source: "Market Desk", icon: Newspaper },
-];
-const rank: Record<Priority, number> = { High: 0, Medium: 1, Low: 2 };
-const tone: Record<Priority, string> = { High: "border-l-loss", Medium: "border-l-warning", Low: "border-l-profit" };
-const badge: Record<Priority, string> = { High: "bg-loss/15 text-loss", Medium: "bg-warning/15 text-warning", Low: "bg-profit/15 text-profit" };
+type NewsItem = { url: string; title: string; domain: string; seendate: string; sourcecountry?: string };
+const queryByCategory = {
+  "All Markets": '(forex OR currency OR "exchange rate" OR NIFTY OR SENSEX OR NSE OR BSE OR "Indian stock market")',
+  Forex: '(forex OR currency OR "exchange rate" OR "foreign exchange" OR rupee OR dollar)',
+  "Indian Markets": '(NIFTY OR SENSEX OR NSE OR BSE OR "Indian stock market" OR "Indian markets" OR rupee)',
+} as const;
+type Category = keyof typeof queryByCategory;
+const timeRanges = { "24 hours": "1d", "7 days": "7d", "30 days": "30d" } as const;
+type TimeRange = keyof typeof timeRanges;
+function dateLabel(value: string) {
+  const parsed = new Date(`${value.slice(0,4)}-${value.slice(4,6)}-${value.slice(6,8)}T${value.slice(9,11)}:${value.slice(11,13)}:${value.slice(13,15)}Z`);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
 
 export function News() {
-  const [filter, setFilter] = useState<"All News" | Priority>("All News");
+  const [category, setCategory] = useState<Category>("All Markets");
+  const [range, setRange] = useState<TimeRange>("24 hours");
+  const [items, setItems] = useState<NewsItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [visible, setVisible] = useState(20);
+  const [version, setVersion] = useState(0);
   const [query, setQuery] = useState("");
-  const ordered = useMemo(() => items.filter((item) => (filter === "All News" || item.priority === filter) && `${item.headline} ${item.category}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => rank[a.priority] - rank[b.priority] || a.id - b.id), [filter, query]);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoading(true); setError("");
+      try {
+        const endpoint = new URL("https://api.gdeltproject.org/api/v2/doc/doc");
+        endpoint.search = new URLSearchParams({ query: queryByCategory[category], mode: "ArtList", format: "json", maxrecords: "250", sort: "DateDesc", timespan: timeRanges[range] }).toString();
+        const response = await fetch(endpoint);
+        if (!response.ok) throw new Error(`News service returned ${response.status}.`);
+        const data = await response.json() as { articles?: NewsItem[] };
+        if (active) setItems((data.articles || []).filter((item) => item.title && item.url));
+      } catch (cause) { if (active) setError(cause instanceof Error ? cause.message : "Could not load market news."); }
+      finally { if (active) setLoading(false); }
+    };
+    void load(); return () => { active = false; };
+  }, [category, range, version]);
+  const ordered = useMemo(() => items.filter((item) => `${item.title} ${item.domain}`.toLowerCase().includes(query.toLowerCase())), [items, query]);
+  useEffect(() => setVisible(20), [category, range, query]);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><div className="flex items-center gap-2"><Newspaper className="size-5 text-info"/><h2 className="text-lg font-semibold">Market News</h2></div><p className="mt-1 text-xs text-muted-foreground">A quick view of market-moving stories.</p></div>
+      <div><div className="flex items-center gap-2"><Newspaper className="size-5 text-info"/><h2 className="text-lg font-semibold">Market News</h2></div><p className="mt-1 text-xs text-muted-foreground">Live Forex and Indian market headlines from GDELT.</p></div>
       <label className="relative w-full sm:w-56"><Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search news" aria-label="Search news" className="w-full rounded-md border border-input bg-background py-2 pl-8 pr-3 text-sm outline-none focus:ring-1 focus:ring-primary"/></label>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="News priority filter">{(["All News", "High", "Medium", "Low"] as const).map((value) => <button key={value} role="tab" aria-selected={filter === value} onClick={() => setFilter(value)} className={cn("rounded-md border px-3 py-1.5 text-xs font-medium transition-colors", value === "All News" ? (filter === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-surface-alt") : filter === value ? value === "High" ? "border-loss bg-loss text-white" : value === "Medium" ? "border-warning bg-warning text-background" : "border-profit bg-profit text-white" : value === "High" ? "border-loss/60 bg-loss/10 text-loss hover:bg-loss/20" : value === "Medium" ? "border-warning/60 bg-warning/10 text-warning hover:bg-warning/20" : "border-profit/60 bg-profit/10 text-profit hover:bg-profit/20")}>{value}</button>)}</div>
-      <span className="text-[11px] text-muted-foreground">{ordered.length} stories</span>
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="News market filter">{(Object.keys(queryByCategory) as Category[]).map((value) => <button key={value} role="tab" aria-selected={category === value} onClick={() => setCategory(value)} className={cn("rounded-md border px-3 py-1.5 text-xs font-medium", category === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-surface-alt")}>{value}</button>)}</div>
+      <div className="flex items-center gap-2"><select aria-label="News time range" value={range} onChange={(event)=>setRange(event.target.value as TimeRange)} className="rounded-md border border-border bg-card px-2 py-1.5 text-xs">{Object.keys(timeRanges).map((value)=><option key={value}>{value}</option>)}</select><button onClick={()=>setVersion((value)=>value+1)} disabled={loading} aria-label="Refresh news" className="rounded-md border border-border p-2 hover:bg-surface-alt disabled:opacity-50"><RefreshCw className={cn("size-4",loading&&"animate-spin")}/></button><span className="text-[11px] text-muted-foreground">{ordered.length} stories</span></div>
     </div>
-    <div className="space-y-2.5">{ordered.map((item) => { const Icon = item.icon; return <article key={item.id} className={cn("min-w-0 rounded-lg border border-border border-l-[3px] bg-card p-3 sm:p-4", tone[item.priority])}>
-      <div className="flex min-w-0 items-start gap-3"><div className="hidden size-10 shrink-0 items-center justify-center rounded-md border border-border bg-background sm:flex"><Icon className="size-5 text-info"/></div>
-        <div className="min-w-0 flex-1"><div className="mb-1.5 flex flex-wrap items-center gap-1.5"><span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", badge[item.priority])}>{item.priority} priority</span><span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10px] text-muted-foreground">{item.category}</span><span className="rounded-full border border-info/30 bg-info/10 px-2 py-0.5 text-[10px] font-medium text-info">Sample data</span></div>
-          <h3 className="text-sm font-semibold leading-snug sm:text-[15px]">{item.headline}</h3><p className="mt-1 text-xs leading-relaxed text-muted-foreground">{item.summary}</p><div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"><span>{item.source}</span><span aria-hidden="true">·</span><time>{item.time}</time></div>
-        </div><ArrowUpRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
-      </div>
-    </article>; })}{ordered.length === 0 && <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No stories match this filter.</div>}</div>
-    <p className="text-[11px] text-muted-foreground">Sample data for layout preview. Live news feed will be connected in a later step.</p>
+    {error && <p role="alert" className="rounded-md border border-loss/30 bg-loss/10 p-3 text-xs text-loss">{error} Try Refresh in a moment.</p>}
+    <div className="space-y-2.5">{ordered.slice(0,visible).map((item) => <article key={item.url} className="min-w-0 rounded-lg border border-border bg-card p-3 sm:p-4"><div className="flex min-w-0 items-start gap-3"><div className="hidden size-10 shrink-0 items-center justify-center rounded-md border border-border bg-background sm:flex"><Newspaper className="size-5 text-info"/></div><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold leading-snug sm:text-[15px]"><a href={item.url} target="_blank" rel="noreferrer" className="hover:text-info">{item.title}</a></h3><div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"><span>{item.domain || item.sourcecountry || "News source"}</span><span aria-hidden="true">·</span><time>{dateLabel(item.seendate)}</time></div></div><a href={item.url} target="_blank" rel="noreferrer" aria-label="Open story" className="mt-1"><ArrowUpRight className="size-4 shrink-0 text-muted-foreground"/></a></div></article>)}{loading && !items.length && <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border p-8 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Loading market headlines…</div>}{!loading && !error && ordered.length === 0 && <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No stories match this filter.</div>}</div>
+    {visible < ordered.length && <button onClick={()=>setVisible((count)=>count+20)} className="w-full rounded-md border border-border px-3 py-2 text-sm hover:bg-surface-alt">Load more ({ordered.length-visible} remaining)</button>}
+    <p className="text-[11px] text-muted-foreground">GDELT returns up to 250 headlines per query for this selected time range. The feed is broad but does not include every published story.</p>
   </div>;
 }
