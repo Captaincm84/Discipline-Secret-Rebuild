@@ -74,7 +74,8 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
   const netPnl = grossProfit - grossLoss;
   const todayPnl = todayRows.reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0);
   const initialBalance = report.initialBalance;
-  const currentBalance = initialBalance === null ? null : initialBalance + netPnl;
+  const currentBalance = report.source === "mt5" ? report.currentBalance : initialBalance === null ? null : initialBalance + netPnl;
+  const accountMoney = (value: number | null) => value === null ? "—" : report.source === "mt5" ? `${report.currency ? report.currency + " " : ""}${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : money(value);
   const dailyPerformance = allDays.map(([date, day]) => ({ date, pnl: day.rows.reduce((sum, trade) => sum + (Number(trade.profit) || 0), 0), trades: day.rows.length }));
   const bestDay = dailyPerformance.length ? dailyPerformance.reduce((best, row) => row.pnl > best.pnl ? row : best) : null;
   const worstDay = dailyPerformance.length ? dailyPerformance.reduce((worst, row) => row.pnl < worst.pnl ? row : worst) : null;
@@ -119,8 +120,8 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-end gap-3"><MonthNav value={month} onChange={setMonth} /></div>
       <SummaryGroup title="Account Overview" description="Balance and P&L summary" accent="text-info" border="border-info/60" items={[
-        { label: "Initial Balance", value: initialBalance === null ? "—" : money(initialBalance) },
-        { label: "Current Balance", value: currentBalance === null ? "—" : money(currentBalance) },
+        { label: "Initial Balance", value: accountMoney(initialBalance) },
+        { label: "Current Balance", value: accountMoney(currentBalance) },
         { label: "P&L (Today)", value: todayRows.length ? money(todayPnl) : "—", tone: todayPnl > 0 ? "profit" : todayPnl < 0 ? "loss" : undefined },
         { label: "P&L (Overall)", value: allRows.length ? money(netPnl) : "—", tone: netPnl > 0 ? "profit" : netPnl < 0 ? "loss" : undefined },
       ]} />

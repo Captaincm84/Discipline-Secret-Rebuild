@@ -9,6 +9,7 @@ export const JOURNAL_PREFERENCES_CHANGED = "discipline-journal-preferences-chang
 export const RESET_TIME_OPTIONS = ["00:00", "02:30", "03:30"] as const;
 
 type StoredTrade = { id: string; symbol: string; side: "buy" | "sell" | "long" | "short"; quantity: number | string | null; entry_price: number | string | null; exit_price: number | string | null; stop_loss: number | string | null; take_profit: number | string | null; trading_session: string | null; pnl: number | string | null; opened_at: string | null; closed_at: string | null; reason: string | null; confirmation: string | null; correction: string | null; exit_type: string | null };
+type StoredAccount = { initial_balance: number | string | null; current_balance: number | string | null; equity: number | string | null; currency: string | null; mt5_login: string | null; mt5_server: string | null; last_sync_at: string | null };
 export type JournalReportEntry = { date: string; trade: JournalTrade };
 
 export function readJournalSource(): JournalSource {
@@ -45,6 +46,7 @@ export function useJournalReport() {
   const [manualVersion, setManualVersion] = useState(0);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [cloudTrades, setCloudTrades] = useState<StoredTrade[]>([]);
+  const [cloudAccount, setCloudAccount] = useState<StoredAccount | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -58,12 +60,16 @@ export function useJournalReport() {
   }, []);
 
   useEffect(() => {
-    if (source !== "mt5") { setCloudTrades([]); setError(""); setLoading(false); return; }
-    if (!isSupabaseConfigured || !supabaseAuth.readSession()) { setCloudTrades([]); setError("Sign in to Supabase to load MT5 trades."); return; }
+    if (source !== "mt5") { setCloudTrades([]); setCloudAccount(null); setError(""); setLoading(false); return; }
+    if (!isSupabaseConfigured || !supabaseAuth.readSession()) { setCloudTrades([]); setCloudAccount(null); setError("Sign in to Supabase to load MT5 trades."); return; }
     let active = true;
     const load = async () => {
       setLoading(true); setError("");
       try {
+        try {
+          const accountRows = await supabaseRest<StoredAccount[]>("api_connections?select=initial_balance,current_balance,equity,currency,mt5_login,mt5_server,last_sync_at&provider=eq.MT5&status=eq.connected&order=last_sync_at.desc&limit=1");
+          if (active) setCloudAccount(accountRows[0] || null);
+        } catch { if (active) setCloudAccount(null); }
         const all: StoredTrade[] = [];
         const pageSize = 1000;
         for (let offset = 0; offset < 50000; offset += pageSize) {
@@ -98,6 +104,8 @@ export function useJournalReport() {
     if (source === "mt5") return cloudTrades.map((row) => toReportEntry(row, resetTime)).filter((row): row is JournalReportEntry => row !== null).sort((a, b) => a.date.localeCompare(b.date) || a.trade.time.localeCompare(b.trade.time));
     return Object.entries(readJournalStore().days).filter(([, day]) => !day.isSample).flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, trade }))).sort((a, b) => a.date.localeCompare(b.date));
   }, [source, resetTime, cloudTrades, manualVersion]);
-  const initialBalance = source === "manual" ? Object.values(readJournalStore().days).map((day) => Number(day.initialBalance)).find((value) => Number.isFinite(value) && value > 0) ?? null : null;
-  return { source, setSource: setJournalSource, resetTime, setResetTime: setJournalResetTime, entries, cloudTradeCount: cloudTrades.length, initialBalance, loading, error, refresh };
+  const initialBalance = source === "manual" ? Object.values(readJournalStore().days).map((day) => Number(day.initialBalance)).find((value) => Number.isFinite(value) && value > 0) ?? null : cloudAccount?.initial_balance === null || cloudAccount?.initial_balance === undefined ? null : Number(cloudAccount.initial_balance);
+  const currentBalance = source === "mt5" && cloudAccount?.current_balance !== null && cloudAccount?.current_balance !== undefined ? Number(cloudAccount.current_balance) : null;
+  const currency = source === "mt5" ? cloudAccount?.currency || "" : "INR";
+  return { source, setSource: setJournalSource, resetTime, setResetTime: setJournalResetTime, entries, cloudTradeCount: cloudTrades.length, initialBalance, currentBalance, currency, accountSyncedAt: cloudAccount?.last_sync_at ?? null, loading, error, refresh };
 }

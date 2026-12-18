@@ -205,15 +205,33 @@ def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], l
     for row in rows:
         row["user_id"] = user["id"]
     if dry_run:
-        print(f"Dry run: {len(rows)} closed MT5 positions are ready to sync; nothing was written to Supabase.")
+        print(f"Dry run: {len(rows)} closed MT5 positions and account balance {account.balance} {account.currency} are ready to sync; nothing was written to Supabase.")
         return session, len(rows)
+    account_label = f"{account.login}:{account.server}"
+    account_query = urllib.parse.urlencode({
+        "select": "initial_balance", "user_id": f"eq.{user['id']}", "provider": "eq.MT5",
+        "account_label": f"eq.{account_label}", "limit": "1",
+    })
+    existing_accounts = request_json(f"{config['url']}/rest/v1/api_connections?{account_query}", config["key"], token=str(session["access_token"]))
+    initial_balance = float(account.balance)
+    if isinstance(existing_accounts, list) and existing_accounts and existing_accounts[0].get("initial_balance") is not None:
+        initial_balance = float(existing_accounts[0]["initial_balance"])
+    account_payload = [{
+        "user_id": user["id"], "provider": "MT5", "account_label": account_label, "status": "connected",
+        "last_sync_at": datetime.now(timezone.utc).isoformat(), "updated_at": datetime.now(timezone.utc).isoformat(),
+        "mt5_login": str(account.login), "mt5_server": str(account.server), "currency": str(account.currency),
+        "initial_balance": initial_balance, "current_balance": float(account.balance), "equity": float(account.equity),
+    }]
+    account_upsert = urllib.parse.urlencode({"on_conflict": "user_id,provider,account_label"})
+    request_json(f"{config['url']}/rest/v1/api_connections?{account_upsert}", config["key"], method="POST", body=account_payload,
+                 token=str(session["access_token"]), extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
     if rows:
         query = urllib.parse.urlencode({"on_conflict": "user_id,source,external_id"})
         url = f"{config['url']}/rest/v1/trades?{query}"
         for offset in range(0, len(rows), 500):
             request_json(url, config["key"], method="POST", body=rows[offset:offset + 500], token=str(session["access_token"]),
                          extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
-    print(f"Synced {len(rows)} closed MT5 position(s) for account {account.login} → {account.server}.")
+    print(f"Synced {len(rows)} closed MT5 position(s) and balance {account.balance} {account.currency} for account {account.login} → {account.server}.")
     return session, len(rows)
 
 

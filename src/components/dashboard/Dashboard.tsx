@@ -128,7 +128,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const grossProfit = winners.reduce((sum,row)=>sum+(Number(row.profit)||0),0);
   const grossLoss = losers.reduce((sum,row)=>sum+Math.abs(Number(row.profit)||0),0);
   const initialBalance = journalReport.initialBalance;
-  const currentBalance = initialBalance === null ? null : initialBalance + journalPnl;
+  const currentBalance = journalReport.source === "mt5" ? journalReport.currentBalance : initialBalance === null ? null : initialBalance + journalPnl;
+  const formatAccountBalance = (value: number | null) => value === null ? "—" : `${journalReport.source === "mt5" && journalReport.currency ? journalReport.currency + " " : ""}${value.toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2})}`;
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : null;
   const dailyPnlValues = allJournalDays.map(([, entries]) => entries.reduce((sum, {trade}) => sum + (Number(trade.profit) || 0), 0));
   const bestDayPnl = dailyPnlValues.length ? Math.max(...dailyPnlValues) : null;
@@ -221,8 +222,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
         {active === "Home" ? (
         <main className={`space-y-4 ${pageGutter}`}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
-            <Kpi icon={Coins} label="Initial Balance" value={initialBalance === null ? "—" : initialBalance.toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2})} />
-            <Kpi icon={Wallet} label="Current Balance" value={currentBalance === null ? "—" : currentBalance.toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2})} />
+            <Kpi icon={Coins} label="Initial Balance" value={formatAccountBalance(initialBalance)} />
+            <Kpi icon={Wallet} label="Current Balance" value={formatAccountBalance(currentBalance)} />
             <Kpi icon={TrendingDown} label="P&L (Today)" value={dailyRows.length ? fmt(todayPnl) : "—"} tone={todayPnl < 0 ? "loss" : todayPnl > 0 ? "profit" : undefined} />
             <Kpi icon={BarChart} label="P&L (Overall)" value={journalRows.length ? fmt(journalPnl) : "—"} tone={journalPnl < 0 ? "loss" : journalPnl > 0 ? "profit" : undefined} />
             <Kpi icon={ArrowLeftRight} label="Trades (Today)" value={String(dailyRows.length)} />
@@ -235,7 +236,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <Card className="lg:col-span-2 2xl:col-span-1">
               <h2 className="flex items-center gap-2 text-base font-semibold">Account Equity <Info className="size-4 text-muted-foreground" /></h2>
               <div className="mt-1 flex flex-wrap items-center gap-3">
-                <span className="text-3xl font-semibold tabular-nums">{currentBalance === null ? "—" : currentBalance.toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2})}</span>
+                <span className="text-3xl font-semibold tabular-nums">{formatAccountBalance(currentBalance)}</span>
                 {journalRows.length > 0 && <span className={cn("flex items-center gap-1 rounded px-2 py-0.5 text-sm font-medium", journalPnl < 0 ? "bg-loss/20 text-loss" : "bg-profit/20 text-profit")}>{journalPnl < 0 ? <ArrowDownRight className="size-4"/> : <TrendingUp className="size-4"/>}{fmt(journalPnl)}</span>}
               </div>
               <div className="mt-2 h-44">

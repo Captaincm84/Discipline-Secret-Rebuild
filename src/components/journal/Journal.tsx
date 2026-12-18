@@ -67,7 +67,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
   const winRate = allRows.length ? (allWins / allRows.length) * 100 : 0;
   const totalWins = allRows.reduce((sum, row) => sum + Math.max(row.profit, 0), 0);
   const totalLosses = allRows.reduce((sum, row) => sum + Math.abs(Math.min(row.profit, 0)), 0);
-  const balance = report.source === "manual" && day.initialBalance.trim() && Number.isFinite(Number(day.initialBalance)) ? Number(day.initialBalance) + todayTotal : null;
+  const balance = report.source === "mt5" ? report.currentBalance : day.initialBalance.trim() && Number.isFinite(Number(day.initialBalance)) ? Number(day.initialBalance) + todayTotal : null;
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); window.dispatchEvent(new Event(JOURNAL_CHANGED_EVENT)); } catch { /* Keep the current session usable when storage is unavailable. */ } }, [store]);
 
@@ -100,6 +100,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
   const clearAll = () => { setStore({ days: {}, samplesCleared: true }); setDate(getJournalDayKey(new Date(), report.resetTime)); setClearAllOpen(false); };
   const addRow = () => updateDay((current) => ({ ...current, rows: [...current.rows, { id: Date.now(), side: "Buy", symbol: "", time: "", qty: "", entry: "", sl: "", tp: "", session: "", profit: 0, reason: "", confirmation: "", correction: "", exit: "" }] }));
   const formatMoney = (value: number) => value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatBalance = (value: number | null) => value === null ? "—" : `${report.source === "mt5" && report.currency ? report.currency + " " : ""}${formatMoney(value)}`;
 
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -124,9 +125,9 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
     {report.source === "manual" && day.isSample && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning"><span><b>Sample template data</b> · This example belongs only to 27 Nov 2026. Other dates have their own saved entries.</span><button onClick={clearSample} className="font-semibold underline underline-offset-2">Remove sample</button></div>}
 
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-8">
-      <label className="rounded-lg border border-border bg-card px-3 py-2"><span className="block text-xs text-muted-foreground">{report.source === "manual" ? "Initial Balance" : "MT5 balance"}</span><span className="mt-1 flex items-center gap-1 text-sm font-semibold tabular-nums"><span>{report.source === "manual" ? "₹" : ""}</span>{report.source === "manual" ? <input aria-label="Initial Balance" inputMode="decimal" value={day.initialBalance} onChange={(e) => updateDay((current) => ({ ...current, initialBalance: e.target.value }))} placeholder="—" className="w-full min-w-0 bg-transparent outline-none placeholder:text-muted-foreground" /> : <span className="text-muted-foreground">Not supplied by trade history</span>}</span></label>
+      <label className="rounded-lg border border-border bg-card px-3 py-2"><span className="block text-xs text-muted-foreground">Initial Balance</span><span className="mt-1 flex items-center gap-1 text-sm font-semibold tabular-nums"><span>{report.source === "manual" ? "₹" : ""}</span>{report.source === "manual" ? <input aria-label="Initial Balance" inputMode="decimal" value={day.initialBalance} onChange={(e) => updateDay((current) => ({ ...current, initialBalance: e.target.value }))} placeholder="—" className="w-full min-w-0 bg-transparent outline-none placeholder:text-muted-foreground" /> : <span>{formatBalance(report.initialBalance)}</span>}</span>{report.source === "mt5" && <span className="mt-1 block text-[10px] text-muted-foreground">Captured at first bridge sync</span>}</label>
       {[
-        { label: "Balance", value: balance === null ? "—" : formatMoney(balance) },
+        { label: "Current Balance", value: formatBalance(balance) },
         { label: "P&L (Today)", value: formatMoney(todayTotal), tone: todayTotal > 0 ? "text-profit" : todayTotal < 0 ? "text-loss" : "" },
         { label: "P&L (Overall)", value: formatMoney(allRows.reduce((sum, row) => sum + row.profit, 0)), tone: allRows.reduce((sum, row) => sum + row.profit, 0) > 0 ? "text-profit" : allRows.reduce((sum, row) => sum + row.profit, 0) < 0 ? "text-loss" : "" },
         { label: "Trades (Today)", value: String(rows.length) },
@@ -163,7 +164,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
           <td className="w-36 px-1">{report.source === "manual" ? <Select label={`Exit ${row.id}`} value={row.exit} onChange={(value) => updateRow(row.id,"exit",value)} options={["", "Manual Exit", "Stop Loss Hit", "Target Hit"]} /> : <span className="block px-2 py-1.5">{row.exit}</span>}</td>
           <td className="px-1">{report.source === "manual" && <button aria-label={`Remove trade ${row.id}`} onClick={() => updateDay((current) => ({ ...current, rows: current.rows.filter((item) => item.id !== row.id) }))} className="rounded p-1 text-muted-foreground hover:bg-loss/10 hover:text-loss"><Trash2 className="size-3.5" /></button>}</td>
         </tr>)}</tbody>
-        <tfoot className="bg-background/70"><tr><td colSpan={9} className="px-3 py-2.5 font-medium">Total:</td><td className={cn("px-2 py-2.5 text-right font-semibold", todayTotal < 0 ? "text-loss" : "text-profit")}>{formatMoney(todayTotal)}</td><td colSpan={3} /><td className="px-2 py-2.5 text-right">Balance:</td><td className="px-2 py-2.5 font-semibold text-profit">{balance === null ? "—" : formatMoney(balance)}</td><td /></tr></tfoot>
+        <tfoot className="bg-background/70"><tr><td colSpan={9} className="px-3 py-2.5 font-medium">Total:</td><td className={cn("px-2 py-2.5 text-right font-semibold", todayTotal < 0 ? "text-loss" : "text-profit")}>{formatMoney(todayTotal)}</td><td colSpan={3} /><td className="px-2 py-2.5 text-right">Balance:</td><td className="px-2 py-2.5 font-semibold text-profit">{formatBalance(balance)}</td><td /></tr></tfoot>
       </table></div>
       {rows.length === 0 ? <div className="border-t border-border px-3 py-3 text-xs text-muted-foreground">No trades saved for this date yet. Add a row to start this day’s journal.</div> : null}
       <div className="flex items-center gap-1 border-t border-border px-3 py-2 text-[11px] text-muted-foreground"><CircleHelp className="size-3.5" /> {report.source === "manual" ? "Entries save automatically in this browser under the selected trading date." : report.loading ? "Fetching from Supabase every 60 seconds…" : "MT5 data auto-refreshes every 60 seconds while this page is open. Use Refresh to check now."} Table scrolls horizontally on small screens.</div>
