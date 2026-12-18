@@ -222,7 +222,7 @@ def main() -> None:
         import MetaTrader5 as mt5
     except ImportError as error:
         raise RuntimeError("MetaTrader5 Python package is missing. Run: py -m pip install -r requirements.txt") from error
-    initialized = mt5.initialize(config["mt5_path"] or None)
+    initialized = mt5.initialize(config["mt5_path"]) if config["mt5_path"] else mt5.initialize()
     if not initialized:
         raise RuntimeError(f"Could not connect to MT5. Open the terminal and sign in, then retry. MT5 says: {mt5.last_error()}")
     try:
