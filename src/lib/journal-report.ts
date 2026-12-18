@@ -27,6 +27,20 @@ export function getJournalDayKey(date: Date, resetTime = readJournalResetTime())
 }
 function numericText(value: number | string | null): string { return value === null || value === "" ? "" : String(value); }
 function stableNumericId(value: string): number { return Math.abs(Array.from(value).reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 7)); }
+export function sessionAt(date: Date): string {
+  const hourIn = (timeZone: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(date));
+  if (hourIn("America/New_York") >= 8 && hourIn("America/New_York") < 17) return "New York";
+  if (hourIn("Europe/London") >= 8 && hourIn("Europe/London") < 17) return "London";
+  if (hourIn("Asia/Tokyo") >= 9 && hourIn("Asia/Tokyo") < 18) return "Tokyo";
+  return "";
+}
+export function sessionFromLocalTime(time: string, day: string): string {
+  const match = time.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return "";
+  const hour = Number(match[1]) % 12 + (match[3].toUpperCase() === "PM" ? 12 : 0);
+  const date = new Date(`${day}T${String(hour).padStart(2, "0")}:${match[2]}:00`);
+  return Number.isFinite(date.getTime()) ? sessionAt(date) : "";
+}
 function toReportEntry(row: StoredTrade, resetTime: string): JournalReportEntry | null {
   if (!row.closed_at) return null;
   const closed = new Date(row.closed_at);
@@ -35,7 +49,7 @@ function toReportEntry(row: StoredTrade, resetTime: string): JournalReportEntry 
   return { date: getJournalDayKey(closed, resetTime), trade: {
     id: stableNumericId(row.id), side: row.side === "buy" || row.side === "long" ? "Buy" : "Sell", symbol: row.symbol,
     time, qty: numericText(row.quantity), entry: numericText(row.entry_price), sl: numericText(row.stop_loss), tp: numericText(row.take_profit),
-    session: row.trading_session || "", profit: Number(row.pnl) || 0, reason: row.reason || "", confirmation: row.confirmation || "",
+    session: row.opened_at && Number.isFinite(new Date(row.opened_at).getTime()) ? sessionAt(new Date(row.opened_at)) : row.trading_session || "", profit: Number(row.pnl) || 0, reason: row.reason || "", confirmation: row.confirmation || "",
     correction: row.correction || "", exit: row.exit_type || "",
   } };
 }
