@@ -129,7 +129,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const grossLoss = losers.reduce((sum,row)=>sum+Math.abs(Number(row.profit)||0),0);
   const initialBalance = journalReport.initialBalance;
   const currentBalance = journalReport.source === "mt5" ? journalReport.currentBalance : initialBalance === null ? null : initialBalance + journalPnl;
-  const formatAccountBalance = (value: number | null) => value === null ? "—" : `${journalReport.source === "mt5" && journalReport.currency ? journalReport.currency + " " : ""}${value.toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  const formatAccountBalance = (value: number | null) => value === null ? "—" : value.toLocaleString("en-US", {minimumFractionDigits:2,maximumFractionDigits:2});
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : null;
   const dailyPnlValues = allJournalDays.map(([, entries]) => entries.reduce((sum, {trade}) => sum + (Number(trade.profit) || 0), 0));
   const bestDayPnl = dailyPnlValues.length ? Math.max(...dailyPnlValues) : null;
@@ -222,8 +222,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
         {active === "Home" ? (
         <main className={`space-y-4 ${pageGutter}`}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
-            <Kpi icon={Coins} label="Initial Balance" value={formatAccountBalance(initialBalance)} />
-            <Kpi icon={Wallet} label="Current Balance" value={formatAccountBalance(currentBalance)} />
+            <Kpi icon={Coins} label="Initial Balance (USD)" value={formatAccountBalance(initialBalance)} />
+            <Kpi icon={Wallet} label="Current Balance (USD)" value={formatAccountBalance(currentBalance)} />
             <Kpi icon={TrendingDown} label="P&L (Today)" value={dailyRows.length ? fmt(todayPnl) : "—"} tone={todayPnl < 0 ? "loss" : todayPnl > 0 ? "profit" : undefined} />
             <Kpi icon={BarChart} label="P&L (Overall)" value={journalRows.length ? fmt(journalPnl) : "—"} tone={journalPnl < 0 ? "loss" : journalPnl > 0 ? "profit" : undefined} />
             <Kpi icon={ArrowLeftRight} label="Trades (Today)" value={String(dailyRows.length)} />
