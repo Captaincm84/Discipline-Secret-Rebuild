@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, CircleHelp, Crown, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, CircleHelp, Cloud, Crown, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 import { emptyJournalDay, JOURNAL_CHANGED_EVENT, JOURNAL_STORAGE_KEY, readJournalStore, localDateKey, isJournalTradeEntered, type JournalDayData as JournalDay, type JournalTrade as Trade, type JournalStoreData as JournalStore } from "@/lib/journal-store";
+import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "@/lib/supabase";
 
 const STORAGE_KEY = JOURNAL_STORAGE_KEY;
 const TEMPLATE_DATE = "2026-11-27";
@@ -50,10 +51,16 @@ function EditableCell({ label, value, onChange, numeric = false }: { label: stri
 
 const blankTrade = (id: number): Trade => ({ id, side: "Buy", symbol: "", time: "", qty: "", entry: "", sl: "", tp: "", session: "", profit: 0, reason: "", confirmation: "", correction: "", exit: "" });
 
+type CloudMt5Trade = { id: string; symbol: string; side: "buy" | "sell" | "long" | "short"; quantity: number | string | null; entry_price: number | string | null; exit_price: number | string | null; pnl: number | string | null; opened_at: string | null; closed_at: string | null; notes: string | null };
+
 export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Settings") => void }) {
   const [store, setStore] = useState<JournalStore>(readStore);
   const [date, setDate] = useState(localDateKey());
   const [clearAllOpen, setClearAllOpen] = useState(false);
+  const [mt5Trades, setMt5Trades] = useState<CloudMt5Trade[]>([]);
+  const [mt5Loading, setMt5Loading] = useState(false);
+  const [mt5Error, setMt5Error] = useState("");
+  const [mt5Reload, setMt5Reload] = useState(0);
   const { plan, isAdmin } = useAccess();
   const day = store.days[date] ?? emptyDay();
   const rows = day.rows;
@@ -67,6 +74,22 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
   const balance = day.initialBalance.trim() && Number.isFinite(Number(day.initialBalance)) ? Number(day.initialBalance) + todayTotal : null;
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); window.dispatchEvent(new Event(JOURNAL_CHANGED_EVENT)); } catch { /* Keep the current session usable when storage is unavailable. */ } }, [store]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) { setMt5Trades([]); setMt5Error("Connect Supabase to load cloud-synced MT5 trades."); return; }
+    if (!supabaseAuth.readSession()) { setMt5Trades([]); setMt5Error("Sign in to view your cloud-synced MT5 trades."); return; }
+    let active = true;
+    setMt5Loading(true); setMt5Error("");
+    const start = new Date(`${date}T00:00:00`);
+    const end = new Date(start); end.setDate(end.getDate() + 1);
+    const query = `trades?select=id,symbol,side,quantity,entry_price,exit_price,pnl,opened_at,closed_at,notes&source=eq.mt5_bridge&closed_at=gte.${encodeURIComponent(start.toISOString())}&closed_at=lt.${encodeURIComponent(end.toISOString())}&order=closed_at.asc&limit=500`;
+    void supabaseRest<CloudMt5Trade[]>(query).then((result) => { if (active) setMt5Trades(result); })
+      .catch((cause) => { if (active) { setMt5Trades([]); setMt5Error(cause instanceof Error ? cause.message : "MT5 cloud trades could not be loaded."); } })
+      .finally(() => { if (active) setMt5Loading(false); });
+    const refreshAfterAuth = () => setMt5Reload((value) => value + 1);
+    window.addEventListener("discipline-auth-changed", refreshAfterAuth);
+    return () => { active = false; window.removeEventListener("discipline-auth-changed", refreshAfterAuth); };
+  }, [date, mt5Reload]);
 
   useEffect(() => {
     if (rows.length >= 5) return;
@@ -152,6 +175,14 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
       </table></div>
       {rows.length === 0 ? <div className="border-t border-border px-3 py-3 text-xs text-muted-foreground">No trades saved for this date yet. Add a row to start this day’s journal.</div> : null}
       <div className="flex items-center gap-1 border-t border-border px-3 py-2 text-[11px] text-muted-foreground"><CircleHelp className="size-3.5" /> Entries save automatically in this browser under the selected calendar date. Table scrolls horizontally on small screens.</div>
+    </section>
+
+    <section className="overflow-hidden rounded-lg border border-info/30 bg-card">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+        <div className="flex items-center gap-2"><Cloud className="size-4 text-info"/><div><h2 className="text-sm font-semibold">MT5 closed trades · Supabase</h2><p className="text-[11px] text-muted-foreground">Read-only imports from your local MT5 bridge for {date}</p></div></div>
+        <button type="button" onClick={() => setMt5Reload((value) => value + 1)} disabled={mt5Loading} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-surface-alt disabled:opacity-50"><RefreshCw className={cn("size-3.5", mt5Loading && "animate-spin")}/>Refresh</button>
+      </header>
+      {mt5Error ? <p role="status" className="px-3 py-3 text-xs text-muted-foreground">{mt5Error}</p> : mt5Loading ? <p role="status" className="px-3 py-3 text-xs text-muted-foreground">Loading synced MT5 trades…</p> : mt5Trades.length === 0 ? <p className="px-3 py-3 text-xs text-muted-foreground">No MT5 trades were synced for this date. Start the local bridge while MT5 is open, then refresh.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="bg-background/70 text-info"><tr>{["Closed (local time)","Side","Symbol","Volume","Entry","Exit","Net P&L"].map((label)=><th key={label} className="border-b border-border px-3 py-2 text-left font-semibold">{label}</th>)}</tr></thead><tbody>{mt5Trades.map((trade)=><tr key={trade.id} className="border-b border-border/70 last:border-0"><td className="px-3 py-2">{trade.closed_at ? new Date(trade.closed_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "—"}</td><td className="px-3 py-2 capitalize">{trade.side}</td><td className="px-3 py-2 font-medium">{trade.symbol}</td><td className="px-3 py-2">{trade.quantity ?? "—"}</td><td className="px-3 py-2">{trade.entry_price ?? "—"}</td><td className="px-3 py-2">{trade.exit_price ?? "—"}</td><td className={cn("px-3 py-2 font-semibold tabular-nums",Number(trade.pnl)>0?"text-profit":Number(trade.pnl)<0?"text-loss":"")}>{Number(trade.pnl ?? 0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}</tbody><tfoot className="bg-background/70"><tr><td colSpan={6} className="px-3 py-2 font-medium">Net P&L · {mt5Trades.length} closed {mt5Trades.length===1?"trade":"trades"}</td><td className="px-3 py-2 font-semibold tabular-nums">{mt5Trades.reduce((sum,trade)=>sum+Number(trade.pnl||0),0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr></tfoot></table></div>}
     </section>
 
     {clearAllOpen && <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"><section role="dialog" aria-modal="true" aria-labelledby="clear-journal-title" className="w-full max-w-sm rounded-lg border border-border bg-card p-5 shadow-2xl"><div className="flex items-center justify-between gap-3"><h3 id="clear-journal-title" className="font-semibold">Clear all journal data?</h3><button onClick={() => setClearAllOpen(false)} aria-label="Close" className="rounded-md p-1 text-muted-foreground hover:bg-surface-alt"><X className="size-4"/></button></div><p className="mt-2 text-sm text-muted-foreground">This removes every saved journal day from this browser, including the sample template. This can’t be undone.</p><div className="mt-5 flex justify-end gap-2"><button onClick={() => setClearAllOpen(false)} className="rounded-md border border-border px-3 py-2 text-sm">Cancel</button><button onClick={clearAll} className="rounded-md bg-loss px-3 py-2 text-sm font-semibold text-white">Clear all data</button></div></section></div>}

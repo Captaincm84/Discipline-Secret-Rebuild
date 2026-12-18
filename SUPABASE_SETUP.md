@@ -13,6 +13,10 @@ The frontend enables email/password authentication when both `VITE_SUPABASE_URL`
 
 The frontend provides signup, sign-in, sign-out, password reset and recovery UI. The schema and RLS policies establish account data for profiles, trades, journal entries, memberships, payments, orders, products, settings, notifications, API connection metadata and campaigns. Existing sample pages remain available while credentials are absent. Migrating every sample-data page to live database CRUD is a follow-on wiring task; browser-local sample data is not synced account data.
 
+## Local MetaTrader 5 trade sync
+
+The standalone Windows bridge in `mt5-bridge/` reads closed positions from a running MT5 terminal and upserts them into the signed-in user's `public.trades` rows. Apply `supabase/migrations/202612030001_mt5_trade_sync.sql`, then add `http://127.0.0.1:8765/callback` to Supabase **Authentication → URL Configuration → Redirect URLs** for the bridge's Google PKCE sign-in. Follow `mt5-bridge/README.md` for installation and operation. The bridge uses a Supabase publishable/anon key plus the user's own OAuth session; it must never be configured with a service-role/secret key. The Journal shows synced positions in a separate read-only section from browser-local manual rows.
+
 ## Sensitive flows and storage
 
 Payments, membership activation, orders, broker credential exchange and admin role assignment must be performed by trusted Edge Functions/server code. The browser must never receive a Supabase service-role key or broker secrets. `api_connections` stores non-secret metadata only. Private Storage buckets cover profile media, journal attachments and admin-managed product files.

@@ -1,0 +1,251 @@
+"""Read closed trades from the local MetaTrader 5 terminal and sync them to Supabase."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+ENV_FILE = ROOT / ".env"
+REDIRECT_URI = "http://127.0.0.1:8765/callback"
+
+
+def load_config() -> dict[str, str]:
+    values: dict[str, str] = {}
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip().strip('"').strip("'")
+    url = values.get("SUPABASE_URL", "").rstrip("/")
+    key = values.get("SUPABASE_ANON_KEY", "")
+    if not url.startswith("https://") or not key or "YOUR_" in key:
+        raise RuntimeError("Set SUPABASE_URL and SUPABASE_ANON_KEY in mt5-bridge/.env first.")
+    return {"url": url, "key": key, "mt5_path": values.get("MT5_PATH", "").strip()}
+
+
+def request_json(url: str, key: str, method: str = "GET", body: object | None = None,
+                 token: str | None = None, extra_headers: dict[str, str] | None = None) -> object:
+    headers = {"apikey": key, "Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    if extra_headers:
+        headers.update(extra_headers)
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = response.read()
+            return json.loads(payload) if payload else None
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Supabase request failed ({error.code}): {detail[:500]}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"Could not reach Supabase: {error.reason}") from error
+
+
+def login_with_google(config: dict[str, str]) -> dict[str, object]:
+    verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    result: dict[str, str] = {}
+    finished = threading.Event()
+
+    class CallbackHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            result["code"] = query.get("code", [""])[0]
+            result["error"] = query.get("error_description", query.get("error", [""]))[0]
+            self.send_response(200 if result.get("code") else 400)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            message = "Signed in successfully. You can close this tab and return to the MT5 bridge." if result.get("code") else "Sign-in failed. Return to the MT5 bridge for details."
+            self.wfile.write(f"<!doctype html><title>MT5 bridge</title><p>{message}</p>".encode("utf-8"))
+            finished.set()
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            return
+
+    try:
+        server = HTTPServer(("127.0.0.1", 8765), CallbackHandler)
+    except OSError as error:
+        raise RuntimeError("Local sign-in callback port 8765 is busy. Close the other app using it and retry.") from error
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    query = urllib.parse.urlencode({
+        "provider": "google", "redirect_to": REDIRECT_URI, "apikey": config["key"],
+        "code_challenge": challenge, "code_challenge_method": "s256",
+    })
+    print("Opening Google sign-in in your browser…")
+    webbrowser.open(f"{config['url']}/auth/v1/authorize?{query}")
+    try:
+        if not finished.wait(300):
+            raise RuntimeError("Sign-in timed out after five minutes. Run the bridge again to retry.")
+    finally:
+        server.shutdown()
+        server.server_close()
+    if result.get("error"):
+        raise RuntimeError(f"Google sign-in failed: {result['error']}")
+    if not result.get("code"):
+        raise RuntimeError("Supabase did not return a sign-in code.")
+    session = request_json(
+        f"{config['url']}/auth/v1/token?grant_type=pkce", config["key"], method="POST",
+        body={"auth_code": result["code"], "code_verifier": verifier},
+    )
+    if not isinstance(session, dict) or not session.get("access_token") or not session.get("refresh_token"):
+        raise RuntimeError("Supabase returned an incomplete login session.")
+    user = session.get("user")
+    if not isinstance(user, dict) or not user.get("id"):
+        session["user"] = request_json(f"{config['url']}/auth/v1/user", config["key"], token=str(session["access_token"]))
+    return session
+
+
+def refresh_session(config: dict[str, str], session: dict[str, object]) -> dict[str, object]:
+    expires_at = int(session.get("expires_at") or (int(time.time()) + int(session.get("expires_in") or 3600)))
+    if expires_at > int(time.time()) + 90:
+        return session
+    refreshed = request_json(
+        f"{config['url']}/auth/v1/token?grant_type=refresh_token", config["key"], method="POST",
+        body={"refresh_token": session["refresh_token"]},
+    )
+    if not isinstance(refreshed, dict) or not refreshed.get("access_token"):
+        raise RuntimeError("Supabase session could not be refreshed. Restart the bridge and sign in again.")
+    return refreshed
+
+
+def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int], account: object) -> list[dict[str, object]]:
+    grouped: dict[int, list[object]] = {}
+    for deal in deals:
+        position_id = int(getattr(deal, "position_id", 0) or 0)
+        if position_id:
+            grouped.setdefault(position_id, []).append(deal)
+    rows: list[dict[str, object]] = []
+    for position_id, items in grouped.items():
+        if position_id in open_position_ids:
+            continue
+        items.sort(key=lambda item: (int(getattr(item, "time_msc", 0)), int(getattr(item, "ticket", 0))))
+        if any(item.entry == mt5.DEAL_ENTRY_INOUT for item in items):
+            print(f"Skipping reversed position {position_id}; reverse trades need separate manual review.")
+            continue
+        opened = [item for item in items if item.entry == mt5.DEAL_ENTRY_IN]
+        closed = [item for item in items if item.entry in (mt5.DEAL_ENTRY_OUT, mt5.DEAL_ENTRY_OUT_BY)]
+        if not opened or not closed:
+            continue
+        open_volume = sum(float(item.volume) for item in opened)
+        close_volume = sum(float(item.volume) for item in closed)
+        if open_volume <= 0 or abs(open_volume - close_volume) > max(1e-7, open_volume * 1e-6):
+            continue
+        types = {int(item.type) for item in opened}
+        if len(types) != 1 or next(iter(types)) not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
+            continue
+        entry_price = sum(float(item.price) * float(item.volume) for item in opened) / open_volume
+        exit_price = sum(float(item.price) * float(item.volume) for item in closed) / close_volume
+        fees = sum(float(getattr(item, "commission", 0) or 0) + float(getattr(item, "fee", 0) or 0) for item in items)
+        swaps = sum(float(getattr(item, "swap", 0) or 0) for item in items)
+        gross = sum(float(getattr(item, "profit", 0) or 0) for item in items)
+        last_close = max(closed, key=lambda item: (int(getattr(item, "time_msc", 0)), int(item.ticket)))
+        first_open = min(opened, key=lambda item: (int(getattr(item, "time_msc", 0)), int(item.ticket)))
+        account_label = f"{account.login}:{account.server}"
+        rows.append({
+            "external_id": f"{account_label}:{position_id}",
+            "symbol": str(first_open.symbol),
+            "side": "buy" if int(first_open.type) == mt5.DEAL_TYPE_BUY else "sell",
+            "quantity": round(open_volume, 8), "entry_price": round(entry_price, 8), "exit_price": round(exit_price, 8),
+            "fees": round(fees, 8), "pnl": round(gross + fees + swaps, 8),
+            "opened_at": datetime.fromtimestamp(int(first_open.time), timezone.utc).isoformat(),
+            "closed_at": datetime.fromtimestamp(int(last_close.time), timezone.utc).isoformat(),
+            "notes": f"Imported from MT5 position {position_id} ({account_label}); net P&L includes commission, fees, and swap.",
+            "source": "mt5_bridge",
+        })
+    return rows
+
+
+def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], lookback_days: int, dry_run: bool) -> tuple[dict[str, object], int]:
+    session = refresh_session(config, session)
+    account = mt5.account_info()
+    if account is None:
+        raise RuntimeError(f"MT5 account unavailable: {mt5.last_error()}")
+    end = datetime.now(timezone.utc)
+    deals = mt5.history_deals_get(end - timedelta(days=lookback_days), end)
+    if deals is None:
+        raise RuntimeError(f"MT5 trade history unavailable: {mt5.last_error()}")
+    positions = mt5.positions_get()
+    if positions is None:
+        raise RuntimeError(f"MT5 open positions unavailable: {mt5.last_error()}")
+    open_ids = {int(getattr(position, "identifier", 0)) for position in positions}
+    user = session.get("user")
+    if not isinstance(user, dict) or not user.get("id"):
+        raise RuntimeError("No signed-in Supabase user was returned.")
+    rows = closed_position_rows(mt5, deals, open_ids, account)
+    for row in rows:
+        row["user_id"] = user["id"]
+    if dry_run:
+        print(f"Dry run: {len(rows)} closed MT5 positions are ready to sync; nothing was written to Supabase.")
+        return session, len(rows)
+    if rows:
+        query = urllib.parse.urlencode({"on_conflict": "user_id,source,external_id"})
+        url = f"{config['url']}/rest/v1/trades?{query}"
+        for offset in range(0, len(rows), 500):
+            request_json(url, config["key"], method="POST", body=rows[offset:offset + 500], token=str(session["access_token"]),
+                         extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+    print(f"Synced {len(rows)} closed MT5 position(s) for account {account.login} → {account.server}.")
+    return session, len(rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Sync closed MT5 trades to your Discipline Secrets Supabase account.")
+    parser.add_argument("--once", action="store_true", help="sync once and exit")
+    parser.add_argument("--dry-run", action="store_true", help="read MT5 trades without writing to Supabase")
+    parser.add_argument("--interval", type=int, default=60, help="poll interval in seconds (default: 60)")
+    parser.add_argument("--lookback-days", type=int, default=90, help="history range to rescan each run (default: 90)")
+    args = parser.parse_args()
+    if args.interval < 10 or args.lookback_days < 1:
+        parser.error("--interval must be at least 10 seconds and --lookback-days must be positive")
+    config = load_config()
+    try:
+        import MetaTrader5 as mt5
+    except ImportError as error:
+        raise RuntimeError("MetaTrader5 Python package is missing. Run: py -m pip install -r requirements.txt") from error
+    initialized = mt5.initialize(config["mt5_path"] or None)
+    if not initialized:
+        raise RuntimeError(f"Could not connect to MT5. Open the terminal and sign in, then retry. MT5 says: {mt5.last_error()}")
+    try:
+        session = login_with_google(config)
+        print("Supabase account connected. Only closed MT5 positions will be synced; this bridge cannot place trades.")
+        while True:
+            try:
+                session, _ = sync_once(mt5, config, session, args.lookback_days, args.dry_run)
+            except Exception as error:
+                print(f"Sync error: {error}")
+                if args.once:
+                    raise
+            if args.once:
+                break
+            time.sleep(args.interval)
+    finally:
+        mt5.shutdown()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nMT5 bridge stopped.")
+    except Exception as error:
+        raise SystemExit(f"Error: {error}") from error
