@@ -172,3 +172,33 @@
   height: 100% !important;
   border: 0;
 }
+
+.market-widget-viewport {
+  position: relative;
+  width: 100%;
+  height: max(520px, calc(100dvh - 150px));
+}
+
+.market-widget-viewport > .market-widget-frame {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.market-widget-frame > iframe,
+.market-widget-frame .tradingview-widget-container__widget > iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100% !important;
+  height: calc(100% - 24px) !important;
+  border: 0;
+}
+
+.market-widget-frame > a {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 24px;
+}

@@ -32,7 +32,7 @@ function Widget({ widget }: { widget: typeof widgets[number] }) {
     root.replaceChildren(content, credit, script);
     return () => root.replaceChildren();
   }, [widget]);
-  return <div ref={ref} className="tradingview-widget-container market-widget-frame flex min-h-0 w-full flex-col bg-[#0b0e11]" style={{height: "max(520px, calc(100dvh - 150px))"}} />;
+  return <div className="market-widget-viewport bg-[#0b0e11]"><div ref={ref} className="tradingview-widget-container market-widget-frame" /></div>;
 }
 export function MarketOverview() {
   const [selected, setSelected] = useState(0);
