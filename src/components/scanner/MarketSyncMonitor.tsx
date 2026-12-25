@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-type Check = { symbol:string; interval:string; status:"healthy"|"warning"|"stale"|"unavailable"; count:number; invalid:number; duplicates:number; missing:number; latestClose:string|null };
-type Report = { checkedAt:string; checks:Check[] };
+export type Check = { symbol:string; interval:string; status:"healthy"|"warning"|"stale"|"unavailable"; count:number; invalid:number; duplicates:number; missing:number; latestClose:string|null };
+export type Report = { checkedAt:string; checks:Check[] };
 
-export function MarketSyncMonitor() {
+export function MarketSyncMonitor({onReport}:{onReport:(report:Report)=>void}) {
   const [report,setReport]=useState<Report|null>(null);
   const [error,setError]=useState("");
   const [refresh,setRefresh]=useState(0);
@@ -19,7 +19,7 @@ export function MarketSyncMonitor() {
         if (!response.ok) throw Error("Could not load market sync status.");
         const data=await response.json() as Report;
         if (!Array.isArray(data.checks) || !data.checkedAt) throw Error("Unexpected market sync response.");
-        if (!controller.signal.aborted) { setReport(data); setError(""); }
+        if (!controller.signal.aborted) { setReport(data); onReport(data); setError(""); }
       } catch (e) {
         if (!controller.signal.aborted) setError(e instanceof Error?e.message:"Market sync check failed.");
       } finally { running=false; if (!controller.signal.aborted) setLoading(false); }
@@ -29,7 +29,7 @@ export function MarketSyncMonitor() {
     const visible=()=>{ if (!document.hidden) void load(); };
     document.addEventListener("visibilitychange",visible);
     return ()=>{controller.abort();window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);};
-  },[refresh]);
+  },[refresh,onReport]);
   return <section className="rounded-xl border border-border bg-card p-4 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">Market Sync Monitor</h2>

@@ -3,6 +3,7 @@ import { findChartPatterns } from "@/lib/chart-patterns";
 import { runBacktest, type BacktestOptions } from "@/lib/backtest";
 import type { Candle } from "@/lib/market-scanner";
 import { EquityCurve } from "./EquityCurve";
+import { validateBreakouts } from "@/lib/setup-validation";
 
 const fields: [keyof BacktestOptions, string][] = [["fast","Fast EMA period"],["slow","Slow EMA period"],["capital","Virtual capital"],["feeBps","Fee per side (bps)"],["slippageBps","Slippage per side (bps)"]];
 
@@ -11,6 +12,13 @@ export function BacktestPanel({ symbol, candles }: { symbol: string; candles: Ca
   const [settings, setSettings] = useState<Record<keyof BacktestOptions,string>>({fast:"10",slow:"20",capital:"10000",feeBps:"10",slippageBps:"5"});
   const [result, setResult] = useState<ReturnType<typeof runBacktest> | null>(null);
   const [error, setError] = useState("");
+  const [setupResult,setSetupResult]=useState<ReturnType<typeof validateBreakouts>|null>(null);
+  const [setupError,setSetupError]=useState("");
+  const [horizon,setHorizon]=useState("3");
+  function validateSetup() {
+    try { setSetupResult(validateBreakouts(candles,Number(horizon))); setSetupError(""); }
+    catch(e) { setSetupResult(null); setSetupError(e instanceof Error?e.message:"Validation failed."); }
+  }
   function simulate() {
     try {
       const options = Object.fromEntries(Object.entries(settings).map(([k,v]) => [k,v.trim() ? Number(v) : NaN])) as BacktestOptions;
@@ -18,6 +26,17 @@ export function BacktestPanel({ symbol, candles }: { symbol: string; candles: Ca
     } catch (e) { setResult(null); setError(e instanceof Error ? e.message : "Simulation failed."); }
   }
   return <div className="grid gap-4">
+    <section className="rounded-xl border border-border bg-card p-4 space-y-3">
+      <h2 className="font-semibold">Chart Setup Validation · {symbol}</h2>
+      <p className="text-sm text-muted-foreground">Compare trend breakout observations across chronological 70% / 30% segments. Returns use the close after the selected horizon.</p>
+      <label className="block text-sm">Forward candles <input type="number" min="1" max="20" value={horizon} onChange={e=>{setHorizon(e.target.value);setSetupResult(null);}} className="rounded-md border border-border bg-background px-3 py-1"/></label>
+      <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground" onClick={validateSetup}>Validate breakout setup</button>
+      {setupError && <p role="alert" className="text-loss text-sm">{setupError}</p>}
+      {setupResult && <>
+        {([["Earlier",setupResult.earlier],["Holdout",setupResult.holdout]] as const).map(([label,r])=><p key={label} className="text-sm">{label} · {r.signals} signals · Mean directional move {r.meanPercent===null?"—":r.meanPercent.toFixed(2)+"%"} · Positive {r.positivePercent===null?"—":r.positivePercent.toFixed(1)+"%"}</p>)}
+        <p className="text-xs text-muted-foreground">Uses up to the last 2,000 candles. Small samples and overlapping horizons limit interpretation. This is not a trade return simulation.</p>
+      </>}
+    </section>
     <section className="rounded-xl border border-border bg-card p-4 space-y-2">
       <h2 className="font-semibold">Chart Patterns · {symbol}</h2>
       {patterns.length ? patterns.map(p => <p key={p.name} className="text-sm">{p.name} · {p.status} · Neckline {p.neckline.toLocaleString(undefined,{maximumFractionDigits:6})}</p>) : <p className="text-sm text-muted-foreground">No recent double top or double bottom detected.</p>}

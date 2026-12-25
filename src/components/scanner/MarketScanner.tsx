@@ -11,7 +11,7 @@ import { DecisionPanel } from "./DecisionPanel";
 import { PortfolioRiskPanel } from "./PortfolioRiskPanel";
 import { SavedDatasets } from "./SavedDatasets";
 import { SystemOverview } from "./SystemOverview";
-import { MarketSyncMonitor } from "./MarketSyncMonitor";
+import { MarketSyncMonitor, type Report } from "./MarketSyncMonitor";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -24,6 +24,7 @@ export function MarketScanner() {
   const [loadedInterval,setLoadedInterval] = useState<MarketInterval | null>(null);
   const [autoRefresh,setAutoRefresh] = useState(false);
   const [refreshError,setRefreshError] = useState("");
+  const [syncReport,setSyncReport]=useState<Report|null>(null);
   useEffect(() => {
     if (!autoRefresh || !loadedInterval) return;
     const controller = new AbortController();
@@ -79,8 +80,8 @@ export function MarketScanner() {
       {error && <p role="alert" className="text-loss">{error}</p>}
     </section>
     <SavedDatasets groups={groups} onLoad={(data,name)=>{setLoadedInterval(null);setAutoRefresh(false);setRefreshError("");useCandles(data);setError("");setMessage(`Saved dataset · ${name}`);}} />
-    <SystemOverview groups={groups}/>
-    <MarketSyncMonitor/>
+    <SystemOverview groups={groups} syncReport={syncReport}/>
+    <MarketSyncMonitor onReport={setSyncReport}/>
     {results.length > 0 && <section className="rounded-xl border border-border bg-card p-4 overflow-x-auto">
       <h2 className="mb-3 font-semibold">Ranked watchlist</h2>
       <table className="w-full text-sm text-left tabular-nums"><thead><tr className="text-muted-foreground">{["Symbol","Close","EMA 20","RSI 14","ATR 14","Relative volume","Score / 100"].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead>

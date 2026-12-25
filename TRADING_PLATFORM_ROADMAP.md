@@ -5,12 +5,12 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | Phase | Status | Next work |
 |---|---|---|
 | 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, quality checks, local SQLite collector, shared Supabase candles and sync monitor implemented | Expand historical coverage and licensed Forex collection |
-| 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison, BOS/CHoCH and trend breakout checks implemented | Evaluate setup rules on unseen historical data |
+| 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and chronological breakout observations implemented | Evaluate on larger unseen historical datasets |
 | 3 News and calendar | Workspace-saved event list, timezone-aware CSV import and high-impact time window linked to decision preview | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Rule-based five-review preview, EMA explanations, symbol-level paper risk check and saved decision journal implemented | Add independent live inputs and validated risk checks |
 | 5 Backtesting and risk | Virtual sizing, backtests with equity curves, validation, parameter selection, paper limits and cross-symbol gross exposure implemented | Add additional currency conversions and execution models |
-| 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L and simulated limit/stop orders with optional candle-range fills implemented | Add detailed journal records and execution cost models |
-| 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
+| 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L, simulated limit/stop orders and configurable paper fees/slippage implemented | Add richer execution and liquidity models |
+| 7 Dashboard and automation | Operational dashboard, market quality monitoring and downloadable snapshots implemented | Add scheduled reports and unattended notifications |
 
 The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
 
@@ -42,4 +42,6 @@ NSE is deferred. Its official real-time feed is offered by subscription. Check d
 
 Before relying on a strategy, validate it on unseen data and run a forward paper test. The supplied plan suggests 30–90 trading days.
 
-Chart setup checks compare the latest close with pivots confirmed on earlier candles. The optional candle-range paper fill model uses high and low to detect triggers and the opening price for gaps. Intracandle ordering, liquidity, fees and slippage remain unmodeled.
+Chart setup checks compare the latest close with pivots confirmed on earlier candles. The optional candle-range paper fill model uses high and low to detect triggers and the opening price for gaps. Intracandle ordering and liquidity remain unmodeled.
+
+Breakout validation compares directional forward close changes in chronological segments, using at most 2,000 candles. It does not estimate executable returns. Paper fills can include configurable quote-currency fees and adverse slippage, with limit prices respected. The operational snapshot exports aggregate workspace counts and the latest shared candle health report. Scheduled reports remain pending.
