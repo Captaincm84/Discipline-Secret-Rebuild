@@ -4,6 +4,7 @@ import { loadCryptoCandles, marketIntervals, type MarketInterval } from "@/lib/c
 import { ChartAnalysisPanel } from "./ChartAnalysisPanel";
 import { AnalysisModules } from "./AnalysisModules";
 import { BacktestPanel } from "./BacktestPanel";
+import { ResearchModules } from "./ResearchModules";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -57,6 +58,7 @@ export function MarketScanner() {
       <ChartAnalysisPanel symbol={selected} candles={groups.get(selected)!} />
       <AnalysisModules key={selected + message} symbol={selected} candles={groups.get(selected)!} />
       <BacktestPanel key={selected + message} symbol={selected} candles={groups.get(selected)!} />
+      <ResearchModules key={selected + message} symbol={selected} candles={groups.get(selected)!} />
     </>}
     <p className="text-xs text-muted-foreground">Score is a simple ranking heuristic using EMA distance, RSI and relative volume. It does not predict returns or place orders.</p>
   </div>;

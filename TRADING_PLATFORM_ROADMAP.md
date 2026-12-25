@@ -6,10 +6,10 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 |---|---|---|
 | 1 Market data and scanner | Historical CSV scanner, synthetic demo, on-demand Binance Spot candles and MT5 CSV exporter implemented | Add scheduled collection, persistent candles and freshness checks |
 | 2 Chart analysis | Candlestick chart, swing pivots, trend, nearby levels, basic candle patterns, double top/bottom candidates and 15m/1h/4h comparison implemented | Add structure breaks, more chart patterns and validated setup rules |
-| 3 News and calendar | Pending | Select licensed data provider and add event and sentiment views |
+| 3 News and calendar | Manual session event list and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Pending | Define outputs and combine analysis with mandatory risk checks |
-| 5 Backtesting and risk | Virtual position sizing and long-only EMA crossover backtest with per-side costs implemented | Add portfolio limits, walk-forward validation and more execution models |
-| 6 Paper trading | Pending | Implement virtual orders, position tracking and journal records |
+| 5 Backtesting and risk | Virtual sizing, EMA backtest and chronological 70/30 validation implemented | Add portfolio limits, walk-forward validation and more execution models |
+| 6 Paper trading | Session-only virtual fill ledger implemented | Add persistence, simulated order types and journal records |
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
 
 The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
@@ -17,6 +17,8 @@ The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requir
 The chart panel uses two closed candles on each side to confirm a pivot. Trend compares the latest two confirmed highs and lows. Support and resistance are nearby historical pivots and can be absent when data is insufficient.
 
 The backtest uses closed-candle EMA crossover signals at the next open, fractional units, configurable fees and slippage, and closes any remaining position at the final close. It reports close-based drawdown and excludes margin, funding and liquidity constraints. Results are illustrative.
+
+The research modules use manually entered calendar/news events, independent 70/30 backtest segments and a session-only virtual ledger at the last loaded close. Changing the selected symbol or reloading data resets the session. No live orders are sent.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 
