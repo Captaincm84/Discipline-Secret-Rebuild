@@ -2,6 +2,7 @@ import { useState } from "react";
 import { parseMarketCsv, sampleMarketCsv, scanCandles, type Candle, type ScanResult } from "@/lib/market-scanner";
 import { loadCryptoCandles, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import { ChartAnalysisPanel } from "./ChartAnalysisPanel";
+import { AnalysisModules } from "./AnalysisModules";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -53,6 +54,7 @@ export function MarketScanner() {
     {selected && groups.has(selected) && <>
       <label className="flex items-center gap-3 text-sm">Analyze symbol <select value={selected} onChange={e => setSelected(e.target.value)} className="rounded-md border border-border bg-card px-3 py-2">{results.map(r => <option key={r.symbol}>{r.symbol}</option>)}</select></label>
       <ChartAnalysisPanel symbol={selected} candles={groups.get(selected)!} />
+      <AnalysisModules key={selected + message} symbol={selected} candles={groups.get(selected)!} />
     </>}
     <p className="text-xs text-muted-foreground">Score is a simple ranking heuristic using EMA distance, RSI and relative volume. It does not predict returns or place orders.</p>
   </div>;

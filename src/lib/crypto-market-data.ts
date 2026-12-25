@@ -4,6 +4,14 @@ export const cryptoSymbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"] as const;
 export const marketIntervals = ["15m", "1h", "4h", "1d"] as const;
 export type MarketInterval = typeof marketIntervals[number];
 
+export async function loadCryptoSymbol(symbol: typeof cryptoSymbols[number], interval: MarketInterval, signal?: AbortSignal): Promise<Candle[]> {
+  const url = new URL("https://data-api.binance.vision/api/v3/klines");
+  url.searchParams.set("symbol", symbol); url.searchParams.set("interval", interval); url.searchParams.set("limit", "100");
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw Error(`Binance market data unavailable (${response.status}).`);
+  return parseBinanceCandles(await response.json());
+}
+
 export function parseBinanceCandles(data: unknown, now = Date.now()): Candle[] {
   if (!Array.isArray(data)) throw Error("Unexpected Binance response.");
   return data.filter(row => Array.isArray(row) && Number(row[6]) < now).map(row => {
@@ -17,11 +25,7 @@ export function parseBinanceCandles(data: unknown, now = Date.now()): Candle[] {
 export async function loadCryptoCandles(interval: MarketInterval, signal?: AbortSignal): Promise<Map<string, Candle[]>> {
   const groups = new Map<string, Candle[]>();
   for (const symbol of cryptoSymbols) {
-    const url = new URL("https://data-api.binance.vision/api/v3/klines");
-    url.searchParams.set("symbol", symbol); url.searchParams.set("interval", interval); url.searchParams.set("limit", "100");
-    const response = await fetch(url, { signal });
-    if (!response.ok) throw Error(`Binance market data unavailable (${response.status}).`);
-    groups.set(symbol, parseBinanceCandles(await response.json()));
+    groups.set(symbol, await loadCryptoSymbol(symbol, interval, signal));
   }
   return groups;
 }
