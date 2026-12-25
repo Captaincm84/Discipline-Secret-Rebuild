@@ -5,6 +5,14 @@ export const marketIntervals = ["15m", "1h", "4h", "1d"] as const;
 export type MarketInterval = typeof marketIntervals[number];
 
 export async function loadCryptoSymbol(symbol: typeof cryptoSymbols[number], interval: MarketInterval, signal?: AbortSignal): Promise<Candle[]> {
+  if (import.meta.env?.PROD) {
+    const params=new URLSearchParams({symbol,interval});
+    const response=await fetch(`/api/market-candles?${params}`,{signal});
+    if (!response.ok) throw Error(`Shared market feed unavailable (${response.status}).`);
+    const payload=await response.json();
+    if (payload.symbol!==symbol || payload.interval!==interval) throw Error("Unexpected shared market feed response.");
+    return parseBinanceCandles(payload.candles);
+  }
   const url = new URL("https://data-api.binance.vision/api/v3/klines");
   url.searchParams.set("symbol", symbol); url.searchParams.set("interval", interval); url.searchParams.set("limit", "100");
   const response = await fetch(url, { signal });
