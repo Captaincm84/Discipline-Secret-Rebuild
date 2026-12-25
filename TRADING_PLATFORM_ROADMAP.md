@@ -8,8 +8,8 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | 2 Chart analysis | Candlestick chart, swing pivots, trend, nearby levels, basic candle patterns, double top/bottom candidates and 15m/1h/4h comparison implemented | Add structure breaks, more chart patterns and validated setup rules |
 | 3 News and calendar | Manual session event list and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Pending | Define outputs and combine analysis with mandatory risk checks |
-| 5 Backtesting and risk | Virtual sizing, EMA backtest and chronological 70/30 validation implemented | Add portfolio limits, walk-forward validation and more execution models |
-| 6 Paper trading | Session-only virtual fill ledger implemented | Add persistence, simulated order types and journal records |
+| 5 Backtesting and risk | Virtual sizing, EMA backtest, 70/30 split, two rolling holdout windows and paper exposure/loss limits implemented | Add portfolio limits, parameter tuning and more execution models |
+| 6 Paper trading | Workspace-saved virtual fill ledger and CSV journal export implemented | Add simulated pending order types and detailed journal records |
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
 
 The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
@@ -18,7 +18,7 @@ The chart panel uses two closed candles on each side to confirm a pivot. Trend c
 
 The backtest uses closed-candle EMA crossover signals at the next open, fractional units, configurable fees and slippage, and closes any remaining position at the final close. It reports close-based drawdown and excludes margin, funding and liquidity constraints. Results are illustrative.
 
-The research modules use manually entered calendar/news events, independent 70/30 backtest segments and a session-only virtual ledger at the last loaded close. Changing the selected symbol or reloading data resets the session. No live orders are sent.
+The research modules use manually entered session calendar/news events, independent 70/30 backtest segments and fixed-rule rolling holdout windows. Paper ledgers are saved per symbol to the account workspace and can be exported as CSV. Fills use the last loaded close. No live orders are sent. Workspace sync depends on the existing account service and browser connectivity.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 

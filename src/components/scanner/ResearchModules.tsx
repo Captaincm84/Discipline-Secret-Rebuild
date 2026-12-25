@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { eventRisk, type MarketEvent } from "@/lib/market-events";
 import { validateChronologically } from "@/lib/strategy-validation";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
+import { useAccountWorkspace } from "@/lib/account-workspace";
+import { checkPaperLimits, defaultPaperLimits, validatePaperLimits } from "@/lib/paper-limits";
+import { paperJournalCsv } from "@/lib/paper-journal";
+import { walkForward } from "@/lib/strategy-validation";
 import type { Candle } from "@/lib/market-scanner";
 
 const card = "rounded-xl border border-border bg-card p-4 space-y-3";
@@ -17,7 +21,14 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   const [validation,setValidation] = useState<ReturnType<typeof validateChronologically> | null>(null);
   const [validationError,setValidationError] = useState("");
   const [fast,setFast] = useState("10"), [slow,setSlow] = useState("20");
-  const [ledger,setLedger] = useState(() => createPaperLedger(10000));
+  const { data: workspace, update } = useAccountWorkspace();
+  const ledger = workspace.paperLedgers?.[symbol] || createPaperLedger(10000);
+  const limits = workspace.paperLimits || defaultPaperLimits;
+  const [exposure,setExposure] = useState(String(limits.maxExposurePercent));
+  const [loss,setLoss] = useState(String(limits.maxLossPercent));
+  const [limitMessage,setLimitMessage] = useState("");
+  const [confirmReset,setConfirmReset] = useState(false);
+  const [folds,setFolds] = useState<ReturnType<typeof walkForward> | null>(null);
   const [quantity,setQuantity] = useState("1");
   const [paperError,setPaperError] = useState("");
   const [now,setNow] = useState(Date.now);
@@ -35,8 +46,27 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
     catch(e) { setValidation(null); setValidationError(e instanceof Error ? e.message : "Validation failed."); }
   }
   function fill(side: "Buy" | "Sell") {
-    try { setLedger(applyPaperFill(ledger,{side,quantity:Number(quantity),price:last.close,time:last.time})); setPaperError(""); }
+    try {
+      if (ledger.fills.length >= 1000) throw Error("Journal limit reached. Export and reset the simulation before adding fills.");
+      const fill = {side,quantity:Number(quantity),price:last.close,time:last.time};
+      const next = applyPaperFill(ledger,fill);
+      checkPaperLimits(ledger,fill,10000,limits);
+      update({paperLedgers:{...workspace.paperLedgers,[symbol]:next}}); setPaperError("");
+    }
     catch(e) { setPaperError(e instanceof Error ? e.message : "Invalid fill."); }
+  }
+  function saveLimits() {
+    try { const next = {maxExposurePercent:Number(exposure),maxLossPercent:Number(loss)}; validatePaperLimits(next); update({paperLimits:next}); setLimitMessage("Limits saved."); }
+    catch(e) { setLimitMessage(e instanceof Error ? e.message : "Invalid limits."); }
+  }
+  function exportJournal() {
+    const url = URL.createObjectURL(new Blob([paperJournalCsv(symbol,ledger.fills)],{type:"text/csv;charset=utf-8"}));
+    const link = document.createElement("a"); link.href = url; link.download = `paper-journal-${symbol}.csv`; link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function validateWalkForward() {
+    try { setFolds(walkForward(candles,{fast:Number(fast),slow:Number(slow),capital:10000,feeBps:10,slippageBps:5})); setValidationError(""); }
+    catch(e) { setFolds(null); setValidationError(e instanceof Error ? e.message : "Validation failed."); }
   }
   return <div className="grid gap-4">
     <section className={card}>
@@ -56,18 +86,24 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
     <section className={card}>
       <h2 className="font-semibold">Strategy Validation</h2>
       <p className="text-sm text-muted-foreground">Compare fixed EMA rules on the first 70% and final 30% of the selected candle history. Each segment starts with virtual capital of 10,000.</p>
-      <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Fast EMA<input className={input} type="number" value={fast} onChange={e=>{setFast(e.target.value);setValidation(null);}}/></label><label className="text-sm">Slow EMA<input className={input} type="number" value={slow} onChange={e=>{setSlow(e.target.value);setValidation(null);}}/></label></div>
+      <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Fast EMA<input className={input} type="number" value={fast} onChange={e=>{setFast(e.target.value);setValidation(null);setFolds(null);}}/></label><label className="text-sm">Slow EMA<input className={input} type="number" value={slow} onChange={e=>{setSlow(e.target.value);setValidation(null);setFolds(null);}}/></label></div>
       <button className={button} onClick={validate}>Validate split</button>
+      <button className="ml-2 rounded-md border border-border px-4 py-2" onClick={validateWalkForward}>Walk-forward</button>
       {validationError && <p role="alert" className="text-sm text-loss">{validationError}</p>}
       {validation && <div className="grid gap-2 sm:grid-cols-2">{[["Earlier 70%",validation.earlier],["Holdout 30%",validation.holdout]].map(([label,r])=>{const result=r as typeof validation.earlier;return <div key={String(label)} className="rounded-md border border-border p-3 text-sm"><p className="font-medium">{String(label)}</p><p>Return {result.returnPercent.toFixed(2)}% · {result.trades.length} trades</p><p>Drawdown {result.maxDrawdown.toFixed(2)}%</p></div>;})}</div>}
+      {folds && <div className="grid gap-2 sm:grid-cols-2">{folds.map((f,i)=><div key={f.from} className="rounded-md border border-border p-3 text-sm"><p>Window {i+1}</p><p>{new Date(f.from).toLocaleDateString()} – {new Date(f.to).toLocaleDateString()}</p><p>Return {f.returnPercent.toFixed(2)}% · Drawdown {f.maxDrawdown.toFixed(2)}%</p></div>)}</div>}
       <p className="text-xs text-muted-foreground">Uses 10 bps fees and 5 bps slippage per side. A single split does not establish future performance.</p>
     </section>
     <section className={card}>
       <h2 className="font-semibold">Paper Trading Ledger · {symbol}</h2>
-      <p className="text-sm text-muted-foreground">Session-only virtual fills at the last loaded close ({last.close}). No real orders or fees.</p>
+      <p className="text-sm text-muted-foreground">Virtual fills at the last loaded close ({last.close}). Saved to your workspace. No real orders or fees.</p>
+      <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Max exposure %<input className={input} type="number" value={exposure} onChange={e=>setExposure(e.target.value)}/></label><label className="text-sm">Max loss % of initial capital<input className={input} type="number" value={loss} onChange={e=>setLoss(e.target.value)}/></label></div>
+      <button className="rounded-md border border-border px-4 py-2" onClick={saveLimits}>Save paper limits</button>
+      {limitMessage && <p className="text-sm" role="status">{limitMessage}</p>}
       <p className="text-sm">Virtual cash {ledger.cash.toFixed(2)} · Units {ledger.units.toLocaleString(undefined,{maximumFractionDigits:8})} · Equity {(ledger.cash+ledger.units*last.close).toFixed(2)}</p>
       <label className="block text-sm">Units<input className={input} type="number" min="0" step="any" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
-      <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>fill("Buy")}>Paper buy</button><button className={button} onClick={()=>fill("Sell")}>Paper sell</button><button className="rounded-md border border-border px-4 py-2" onClick={()=>{setLedger(createPaperLedger(10000));setPaperError("");}}>Reset simulation</button></div>
+      <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>fill("Buy")}>Paper buy</button><button className={button} onClick={()=>fill("Sell")}>Paper sell</button><button className="rounded-md border border-border px-4 py-2" onClick={exportJournal}>Export journal CSV</button><button className="rounded-md border border-border px-4 py-2" onClick={()=>setConfirmReset(true)}>Reset simulation</button></div>
+      {confirmReset && <div className="text-sm space-x-2"><span>Reset this symbol’s saved virtual ledger?</span><button className="text-loss" onClick={()=>{update({paperLedgers:{...workspace.paperLedgers,[symbol]:createPaperLedger(10000)}});setConfirmReset(false);setPaperError("");}}>Confirm reset</button><button onClick={()=>setConfirmReset(false)}>Cancel</button></div>}
       {paperError && <p role="alert" className="text-sm text-loss">{paperError}</p>}
       {ledger.fills.slice(-10).reverse().map((f,i)=><p key={i} className="text-sm border-t border-border pt-2">{f.side} · {f.quantity} units at {f.price}</p>)}
     </section>

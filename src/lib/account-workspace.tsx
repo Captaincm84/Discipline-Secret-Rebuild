@@ -1,7 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "./supabase";
+import type { PaperLedger } from "./paper-ledger";
+import type { PaperLimits } from "./paper-limits";
 
 type Workspace = {
+  paperLedgers?: Record<string, PaperLedger>;
+  paperLimits?: PaperLimits;
   source?: "manual" | "mt5";
   accountId?: string;
   tasks?: unknown[];
