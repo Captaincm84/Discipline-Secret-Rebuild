@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { eventRisk, type MarketEvent } from "@/lib/market-events";
+import { eventRisk, mergeMarketEvents, type MarketEvent } from "@/lib/market-events";
 import { validateChronologically } from "@/lib/strategy-validation";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
 import { useAccountWorkspace } from "@/lib/account-workspace";
@@ -15,7 +15,8 @@ const card = "rounded-xl border border-border bg-card p-4 space-y-3";
 const input = "w-full rounded-md border border-border bg-background px-3 py-2";
 const button = "rounded-md bg-primary px-4 py-2 text-primary-foreground";
 export function ResearchModules({ symbol, candles }: { symbol: string; candles: Candle[] }) {
-  const [events,setEvents] = useState<MarketEvent[]>([]);
+  const { data: workspace, update } = useAccountWorkspace();
+  const events=workspace.marketEvents || [];
   const [title,setTitle] = useState("");
   const [time,setTime] = useState("");
   const [impact,setImpact] = useState<MarketEvent["impact"]>("Medium");
@@ -24,7 +25,6 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   const [validation,setValidation] = useState<ReturnType<typeof validateChronologically> | null>(null);
   const [validationError,setValidationError] = useState("");
   const [fast,setFast] = useState("10"), [slow,setSlow] = useState("20");
-  const { data: workspace, update } = useAccountWorkspace();
   const ledger = workspace.paperLedgers?.[symbol] || createPaperLedger(10000);
   const limits = workspace.paperLimits || defaultPaperLimits;
   const [exposure,setExposure] = useState(String(limits.maxExposurePercent));
@@ -43,8 +43,8 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   function addEvent() {
     const timestamp = Date.parse(time);
     if (!title.trim() || !Number.isFinite(timestamp)) { setEventError("Enter a title and valid date/time."); return; }
-    setEvents(e => [...e,{id:crypto.randomUUID(),title:title.trim(),time:new Date(timestamp).toISOString(),impact,kind}].sort((a,b) => Date.parse(a.time)-Date.parse(b.time)));
-    setTitle(""); setTime(""); setEventError("");
+    try { update({marketEvents:mergeMarketEvents(events,[{id:crypto.randomUUID(),title:title.trim(),time:new Date(timestamp).toISOString(),impact,kind}])}); setTitle(""); setTime(""); setEventError(""); }
+    catch(e) { setEventError(e instanceof Error ? e.message : "Could not add event."); }
   }
   function validate() {
     try { setValidation(validateChronologically(candles,{fast:Number(fast),slow:Number(slow),capital:10000,feeBps:10,slippageBps:5})); setValidationError(""); }
@@ -81,7 +81,7 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   return <div className="grid gap-4">
     <section className={card}>
       <h2 className="font-semibold">News & Economic Calendar</h2>
-      <p className="text-sm text-muted-foreground">Add events manually. Times use your browser’s local time. Entries last for this panel session.</p>
+      <p className="text-sm text-muted-foreground">Add events manually or import CSV. Times use your browser’s local time. Events are saved to your workspace.</p>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-sm">Title<input className={input} value={title} onChange={e=>setTitle(e.target.value)} /></label>
         <label className="text-sm">Date and time<input className={input} type="datetime-local" value={time} onChange={e=>setTime(e.target.value)}/></label>
@@ -89,11 +89,11 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
         <label className="text-sm">Type<select className={input} value={kind} onChange={e=>setKind(e.target.value as MarketEvent["kind"])}><option>Calendar</option><option>News</option></select></label>
       </div>
       <button className={button} onClick={addEvent}>Add event</button>
-      <label className="ml-2 rounded-md border border-border px-4 py-2 text-sm cursor-pointer">Import calendar CSV<input className="sr-only" type="file" accept=".csv,text/csv" onChange={async e=>{ const file=e.target.files?.[0]; if (!file) return; try { const imported=parseCalendarCsv(await file.text()); setEvents(old=>[...old,...imported.map(x=>({...x,id:crypto.randomUUID()}))].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time))); setEventError(""); } catch(err) { setEventError(err instanceof Error ? err.message : "Could not import CSV."); } }}/></label>
+      <label className="ml-2 rounded-md border border-border px-4 py-2 text-sm cursor-pointer">Import calendar CSV<input className="sr-only" type="file" accept=".csv,text/csv" onChange={async e=>{ const file=e.target.files?.[0]; if (!file) return; try { const imported=parseCalendarCsv(await file.text()).map(x=>({...x,id:crypto.randomUUID()})); update({marketEvents:mergeMarketEvents(events,imported)}); setEventError(""); } catch(err) { setEventError(err instanceof Error ? err.message : "Could not import CSV."); } }}/></label>
       <p className="text-xs text-muted-foreground">CSV columns: title,time,impact,kind. Use ISO times with a timezone, Low/Medium/High and News/Calendar.</p>
       {eventError && <p role="alert" className="text-sm text-loss">{eventError}</p>}
       <p className="text-sm">High-impact events within ±30 min of now · {nearby.length}</p>
-      {events.map(e=><div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 text-sm"><span>{e.title} · {e.kind} · {e.impact} · {new Date(e.time).toLocaleString()}</span><button onClick={()=>setEvents(list=>list.filter(x=>x.id!==e.id))} className="text-muted-foreground">Remove</button></div>)}
+      {events.map(e=><div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 text-sm"><span>{e.title} · {e.kind} · {e.impact} · {new Date(e.time).toLocaleString()}</span><button onClick={()=>{if(window.confirm("Remove this calendar event?")) update({marketEvents:events.filter(x=>x.id!==e.id)});}} className="text-muted-foreground">Remove</button></div>)}
     </section>
     <section className={card}>
       <h2 className="font-semibold">Strategy Validation</h2>

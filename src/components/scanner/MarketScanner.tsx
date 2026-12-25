@@ -9,6 +9,8 @@ import { PaperLimitOrders } from "./PaperLimitOrders";
 import { DataFreshness } from "./DataFreshness";
 import { DecisionPanel } from "./DecisionPanel";
 import { PortfolioRiskPanel } from "./PortfolioRiskPanel";
+import { SavedDatasets } from "./SavedDatasets";
+import { SystemOverview } from "./SystemOverview";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -75,6 +77,8 @@ export function MarketScanner() {
       <p className="text-sm" role="status">{message}</p>
       {error && <p role="alert" className="text-loss">{error}</p>}
     </section>
+    <SavedDatasets groups={groups} onLoad={(data,name)=>{setLoadedInterval(null);setAutoRefresh(false);setRefreshError("");useCandles(data);setError("");setMessage(`Saved dataset · ${name}`);}} />
+    <SystemOverview groups={groups}/>
     {results.length > 0 && <section className="rounded-xl border border-border bg-card p-4 overflow-x-auto">
       <h2 className="mb-3 font-semibold">Ranked watchlist</h2>
       <table className="w-full text-sm text-left tabular-nums"><thead><tr className="text-muted-foreground">{["Symbol","Close","EMA 20","RSI 14","ATR 14","Relative volume","Score / 100"].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead>

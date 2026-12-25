@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { findStructureBreaks } from "@/lib/structure-breaks";
 import { decisionPreview, type PreviewInputs } from "@/lib/decision-preview";
 import type { Candle } from "@/lib/market-scanner";
@@ -9,6 +9,7 @@ import { defaultPaperLimits } from "@/lib/paper-limits";
 import { previewPaperBuy } from "@/lib/portfolio-preview";
 import { decisionJournalCsv, type DecisionRecord } from "@/lib/decision-journal";
 import { checkPortfolioBuy, defaultPortfolioLimits } from "@/lib/portfolio-limits";
+import { eventRisk } from "@/lib/market-events";
 
 export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Candle[] }) {
   const breaks = useMemo(()=>findStructureBreaks(candles).slice(-5).reverse(),[candles]);
@@ -17,6 +18,10 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
   const [risk,setRisk] = useState("0.5"), [maxRisk,setMaxRisk] = useState("1");
   const [quantity,setQuantity] = useState("0.001"), [journalMessage,setJournalMessage] = useState("");
   const {data:workspace,update} = useAccountWorkspace();
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return ()=>window.clearInterval(timer);},[]);
+  const nearbyEvents=eventRisk(workspace.marketEvents || [],now);
+  const effectiveNews=nearbyEvents.length ? "High impact" : news;
   const portfolio = previewPaperBuy(workspace.paperLedgers?.[symbol] || createPaperLedger(10000),candles.at(-1)!,Number(quantity),workspace.paperLimits || defaultPaperLimits);
   if (portfolio.pass) {
     try { const last=candles.at(-1)!; checkPortfolioBuy(symbol,{side:"Buy",quantity:Number(quantity),price:last.close,time:last.time},workspace.paperLedgers || {},workspace.portfolioLimits || defaultPortfolioLimits); }
@@ -24,7 +29,7 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
   }
   const records = (workspace.decisionRecords || []).filter(r=>r.symbol===symbol);
   const rules={fast:Number(fast),slow:Number(slow)};
-  const inputs: PreviewInputs = {news,riskPercent:Number(risk),maxRiskPercent:Number(maxRisk),portfolio:{pass:portfolio.pass,detail:portfolio.detail}};
+  const inputs: PreviewInputs = {news:effectiveNews,riskPercent:Number(risk),maxRiskPercent:Number(maxRisk),portfolio:{pass:portfolio.pass,detail:portfolio.detail}};
   let preview: ReturnType<typeof decisionPreview> | null = null, error="";
   let explanation: ReturnType<typeof explainEmaSignal> | null = null;
   try { explanation=explainEmaSignal(candles,rules); preview=decisionPreview(symbol,candles,rules,inputs); }
@@ -57,6 +62,7 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
     <section className="rounded-xl border border-border bg-card p-4 space-y-3">
       <h2 className="font-semibold">Agent Decision Preview</h2>
       <p className="text-sm text-muted-foreground">Five rule-based reviews combine into a paper-only preview. News and risk inputs are entered manually.</p>
+      {nearbyEvents.length>0 && <p className="text-sm text-loss">Saved high-impact events within ±30 minutes: {nearbyEvents.map(e=>e.title).join(", ")}. News review is set to High impact.</p>}
       <div className="grid gap-2 sm:grid-cols-3"><label className="text-sm">News review<select className={input} value={news} onChange={e=>setNews(e.target.value as PreviewInputs["news"])}><option>Unknown</option><option>Clear</option><option>High impact</option></select></label>
         <label className="text-sm">Proposed risk %<input className={input} type="number" step="any" value={risk} onChange={e=>setRisk(e.target.value)}/></label>
         <label className="text-sm">Maximum risk %<input className={input} type="number" step="any" value={maxRisk} onChange={e=>setMaxRisk(e.target.value)}/></label></div>

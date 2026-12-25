@@ -5,6 +5,7 @@ import type { PaperLimits } from "./paper-limits";
 import type { PaperLimitOrder } from "./paper-limit-orders";
 import type { DecisionRecord } from "./decision-journal";
 import type { PortfolioLimits } from "./portfolio-limits";
+import type { MarketEvent } from "./market-events";
 
 type Workspace = {
   paperLedgers?: Record<string, PaperLedger>;
@@ -12,6 +13,7 @@ type Workspace = {
   paperLimitOrders?: Record<string, PaperLimitOrder[]>;
   decisionRecords?: DecisionRecord[];
   portfolioLimits?: PortfolioLimits;
+  marketEvents?: MarketEvent[];
   source?: "manual" | "mt5";
   accountId?: string;
   tasks?: unknown[];

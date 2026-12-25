@@ -4,9 +4,9 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | CSV scanner, Binance Spot candles, MT5 CSV exporter, freshness, quality checks and optional browser refresh implemented | Add server-side collection and persistent candles |
+| 1 Market data and scanner | CSV scanner, Binance Spot candles, MT5 CSV exporter, freshness, quality checks, browser refresh and local saved datasets implemented | Add server-side collection and shared persistent candles |
 | 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison and BOS/CHoCH detection implemented | Add more chart patterns and validated setup rules |
-| 3 News and calendar | Manual event list, timezone-aware CSV import and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
+| 3 News and calendar | Workspace-saved event list, timezone-aware CSV import and high-impact time window linked to decision preview | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Rule-based five-review preview, EMA explanations, symbol-level paper risk check and saved decision journal implemented | Add independent live inputs and validated risk checks |
 | 5 Backtesting and risk | Virtual sizing, backtests with equity curves, validation, parameter selection, paper limits and cross-symbol gross exposure implemented | Add additional currency conversions and execution models |
 | 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L and simulated limit/stop orders implemented | Add richer fill models and detailed journal records |
@@ -27,6 +27,8 @@ Cross-symbol paper limits use a user-defined account currency, capital base and 
 When the saved account currency is USDT, supported Binance crypto marks can be refreshed from public prices. Optional refresh runs every five minutes while the panel is open. Other currencies and Forex marks remain manual. Paper P&L uses weighted average cost and excludes fees.
 
 Candle quality reports invalid values, duplicate timestamps, ordering and unusually large intervals. Paper stop orders trigger on a later closed candle and fill at its close. Backtest metrics include profit factor, expectancy and average loss based on simulated net trade P&L.
+
+Saved datasets are kept in the current browser’s IndexedDB, grouped by workspace user. They do not sync across devices. The System Overview summarizes loaded symbols, paper positions, pending orders, saved decisions and upcoming high-impact calendar events. A saved high-impact event within 30 minutes overrides a clear news preview.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 
