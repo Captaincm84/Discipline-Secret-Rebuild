@@ -4,12 +4,12 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, quality checks, local SQLite collector and shared cached web feed implemented | Connect durable shared storage and the collector to the live website |
-| 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison and BOS/CHoCH detection implemented | Add more chart patterns and validated setup rules |
+| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, quality checks, local SQLite collector, shared Supabase candles and sync monitor implemented | Expand historical coverage and licensed Forex collection |
+| 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison, BOS/CHoCH and trend breakout checks implemented | Evaluate setup rules on unseen historical data |
 | 3 News and calendar | Workspace-saved event list, timezone-aware CSV import and high-impact time window linked to decision preview | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Rule-based five-review preview, EMA explanations, symbol-level paper risk check and saved decision journal implemented | Add independent live inputs and validated risk checks |
 | 5 Backtesting and risk | Virtual sizing, backtests with equity curves, validation, parameter selection, paper limits and cross-symbol gross exposure implemented | Add additional currency conversions and execution models |
-| 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L and simulated limit/stop orders implemented | Add richer fill models and detailed journal records |
+| 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L and simulated limit/stop orders with optional candle-range fills implemented | Add detailed journal records and execution cost models |
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
 
 The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
@@ -32,7 +32,7 @@ Saved datasets are kept in the current browser’s IndexedDB, grouped by workspa
 
 The standalone SQLite collector supports one-shot and scheduled collection on a persistent computer or server. See `tools/collector/README.md` for commands and CSV export. It is not an automatically running Vercel service.
 
-Production candle requests use a Vercel API route with a temporary shared cache. This route fetches public Binance candles and does not read the local SQLite file. Durable shared storage remains pending.
+Production candle requests use a Vercel API route with a temporary cache. Fresh shared Supabase candles are preferred for BTC, ETH and SOL across 15m, 1h, 4h and 1d. The route falls back to public Binance data when shared data is unavailable or stale. The Market Sync Monitor reports candle quality for the shared data. The route does not read the local SQLite file.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 
@@ -41,3 +41,5 @@ For Forex on Windows, use an existing MT5 terminal with the desired symbols avai
 NSE is deferred. Its official real-time feed is offered by subscription. Check data licensing and broker plans before adding it.
 
 Before relying on a strategy, validate it on unseen data and run a forward paper test. The supplied plan suggests 30–90 trading days.
+
+Chart setup checks compare the latest close with pivots confirmed on earlier candles. The optional candle-range paper fill model uses high and low to detect triggers and the opening price for gaps. Intracandle ordering, liquidity, fees and slippage remain unmodeled.

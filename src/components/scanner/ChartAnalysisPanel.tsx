@@ -1,11 +1,17 @@
 import { useMemo } from "react";
 import { analyzeChart } from "@/lib/chart-analysis";
+import { checkBreakoutSetup } from "@/lib/chart-setups";
+import { findChartPatterns } from "@/lib/chart-patterns";
+import { findStructureBreaks } from "@/lib/structure-breaks";
 import type { Candle } from "@/lib/market-scanner";
 
 const price = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 5 });
 
 export function ChartAnalysisPanel({ symbol, candles }: { symbol: string; candles: Candle[] }) {
   const analysis = useMemo(() => analyzeChart(candles), [candles]);
+  const setup = useMemo(() => checkBreakoutSetup(candles), [candles]);
+  const patterns = useMemo(() => findChartPatterns(candles), [candles]);
+  const lastBreak = useMemo(() => findStructureBreaks(candles).at(-1), [candles]);
   const visible = candles.slice(-40);
   if (!visible.length) return null;
   const min = Math.min(...visible.map(c => c.low)), max = Math.max(...visible.map(c => c.high));
@@ -25,5 +31,13 @@ export function ChartAnalysisPanel({ symbol, candles }: { symbol: string; candle
       <div><h3 className="text-sm font-medium text-loss">Resistance levels</h3><p className="text-sm">{analysis.resistance.map(price).join(" · ") || "No confirmed levels"}</p></div>
     </div>
     <p className="text-xs text-muted-foreground">Pivots require two closed candles on either side. Trend uses the last two confirmed highs and lows. Levels are historical observations.</p>
+    <div className="border-t border-border pt-3 space-y-2">
+      <h3 className="font-medium text-sm">Setup checks</h3>
+      <p className="text-sm">{setup.name} · {setup.status} · {setup.direction}{setup.level!==null?" · Level "+price(setup.level):""}</p>
+      <p className="text-xs text-muted-foreground">{setup.reason}</p>
+      <p className="text-sm">Patterns · {patterns.map(p=>p.name+" ("+p.status+")").join(" · ") || "None detected"}</p>
+      <p className="text-sm">Last structure break · {lastBreak?lastBreak.kind+" "+lastBreak.direction+" at "+price(lastBreak.level):"None detected"}</p>
+      <p className="text-xs text-muted-foreground">Rule-based observations. These rules have not been validated for profitability.</p>
+    </div>
   </section>;
 }
