@@ -5,9 +5,9 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | Phase | Status | Next work |
 |---|---|---|
 | 1 Market data and scanner | CSV scanner, Binance Spot candles, MT5 CSV exporter, freshness indicator and optional browser refresh implemented | Add server-side collection and persistent candles |
-| 2 Chart analysis | Candlestick chart, swing pivots, trend, nearby levels, basic candle patterns, double top/bottom candidates and 15m/1h/4h comparison implemented | Add structure breaks, more chart patterns and validated setup rules |
+| 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison and BOS/CHoCH detection implemented | Add more chart patterns and validated setup rules |
 | 3 News and calendar | Manual event list, timezone-aware CSV import and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
-| 4 Five agents | Pending | Define outputs and combine analysis with mandatory risk checks |
+| 4 Five agents | Rule-based five-review decision preview and EMA signal explanations implemented | Add independent agent inputs, persistent decision records and validated risk checks |
 | 5 Backtesting and risk | Virtual sizing, EMA backtest, 70/30 split, two rolling holdout windows and paper exposure/loss limits implemented | Add portfolio limits, parameter tuning and more execution models |
 | 6 Paper trading | Workspace-saved virtual ledger, CSV journal export and simulated limit orders implemented | Add richer fill models and detailed journal records |
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |

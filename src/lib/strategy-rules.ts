@@ -15,3 +15,15 @@ export function emaCrossoverSignals(candles: Candle[], { fast, slow }: StrategyR
     return "Hold";
   });
 }
+
+export function explainEmaSignal(candles: Candle[], rules: StrategyRules) {
+  const signals = emaCrossoverSignals(candles,rules);
+  let fastEma = 0, slowEma = 0;
+  candles.forEach((c,i)=>{
+    fastEma = i ? fastEma + 2/(rules.fast+1)*(c.close-fastEma) : c.close;
+    slowEma = i ? slowEma + 2/(rules.slow+1)*(c.close-slowEma) : c.close;
+  });
+  const signal=signals.at(-1) || "Hold";
+  const reason=candles.length<=rules.slow ? "Waiting for EMA warm-up." : signal === "Enter long" ? "Fast EMA crossed above slow EMA on the latest close." : signal === "Exit long" ? "Fast EMA crossed below slow EMA on the latest close." : "No new crossover on the latest close.";
+  return {signal,fastEma,slowEma,reason};
+}
