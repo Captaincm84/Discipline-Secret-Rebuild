@@ -1,0 +1,35 @@
+import type { Candle } from "./market-scanner.ts";
+import { emaCrossoverSignals, type StrategyRules } from "./strategy-rules.ts";
+
+export type BacktestOptions = StrategyRules & { capital: number; feeBps: number; slippageBps: number };
+export type SimulatedTrade = { entryTime: string; exitTime: string; entry: number; exit: number; pnl: number; reason: "EMA exit" | "End of data" };
+export function runBacktest(candles: Candle[], options: BacktestOptions) {
+  const { capital, feeBps, slippageBps } = options;
+  if (!Number.isFinite(capital) || capital <= 0 || ![feeBps,slippageBps].every(n => Number.isFinite(n) && n >= 0 && n < 1000)) throw Error("Enter positive capital and costs between 0 and 999 bps.");
+  if (candles.length < options.slow+2) throw Error("More candles are needed for these EMA periods.");
+  if (candles.some(c => ![c.open,c.close].every(n => Number.isFinite(n) && n > 0))) throw Error("Invalid candle prices.");
+  const signals = emaCrossoverSignals(candles, options);
+  const fee = feeBps/10000, slip = slippageBps/10000;
+  let cash = capital, position: { units: number; cost: number; entry: number; time: string } | null = null;
+  let peak = capital, maxDrawdown = 0;
+  const trades: SimulatedTrade[] = [];
+  function closePosition(price: number, time: string, reason: SimulatedTrade["reason"]) {
+    if (!position) return;
+    const exit = price*(1-slip), proceeds = position.units*exit*(1-fee);
+    trades.push({entryTime:position.time,exitTime:time,entry:position.entry,exit,pnl:proceeds-position.cost,reason});
+    cash += proceeds; position = null;
+  }
+  for (let i=1; i<candles.length; i++) {
+    const candle = candles[i], signal = signals[i-1];
+    // Signals use the previous close and execute at the next candle's open.
+    if (signal === "Enter long" && !position) {
+      const entry = candle.open*(1+slip), units = cash/(entry*(1+fee));
+      position = {units,cost:cash,entry,time:candle.time}; cash = 0;
+    } else if (signal === "Exit long" && position) closePosition(candle.open,candle.time,"EMA exit");
+    const equity = cash + (position ? position.units*candle.close : 0);
+    peak = Math.max(peak,equity); maxDrawdown = Math.max(maxDrawdown,(peak-equity)/peak*100);
+  }
+  if (position) closePosition(candles.at(-1)!.close,candles.at(-1)!.time,"End of data");
+  peak = Math.max(peak,cash); maxDrawdown = Math.max(maxDrawdown,(peak-cash)/peak*100);
+  return { trades, finalCapital:cash, returnPercent:(cash/capital-1)*100, maxDrawdown, winRate:trades.length ? trades.filter(t => t.pnl > 0).length/trades.length*100 : 0 };
+}
