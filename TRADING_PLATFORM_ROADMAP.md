@@ -4,12 +4,12 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | CSV scanner, Binance Spot candles, MT5 CSV exporter, freshness indicator and optional browser refresh implemented | Add server-side collection and persistent candles |
+| 1 Market data and scanner | CSV scanner, Binance Spot candles, MT5 CSV exporter, freshness, quality checks and optional browser refresh implemented | Add server-side collection and persistent candles |
 | 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison and BOS/CHoCH detection implemented | Add more chart patterns and validated setup rules |
 | 3 News and calendar | Manual event list, timezone-aware CSV import and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Rule-based five-review preview, EMA explanations, symbol-level paper risk check and saved decision journal implemented | Add independent live inputs and validated risk checks |
 | 5 Backtesting and risk | Virtual sizing, backtests with equity curves, validation, parameter selection, paper limits and cross-symbol gross exposure implemented | Add additional currency conversions and execution models |
-| 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L and simulated limit orders implemented | Add richer fill models and detailed journal records |
+| 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L and simulated limit/stop orders implemented | Add richer fill models and detailed journal records |
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
 
 The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
@@ -25,6 +25,8 @@ Optional Binance refresh runs every 60 seconds while the scanner page is open. F
 Cross-symbol paper limits use a user-defined account currency, capital base and manually dated quote-conversion marks. When enabled, missing marks or marks older than 24 hours block new buys. Exposure is gross position value; symbol cash balances remain separate. Changing account currency clears conversion marks for re-entry.
 
 When the saved account currency is USDT, supported Binance crypto marks can be refreshed from public prices. Optional refresh runs every five minutes while the panel is open. Other currencies and Forex marks remain manual. Paper P&L uses weighted average cost and excludes fees.
+
+Candle quality reports invalid values, duplicate timestamps, ordering and unusually large intervals. Paper stop orders trigger on a later closed candle and fill at its close. Backtest metrics include profit factor, expectancy and average loss based on simulated net trade P&L.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 

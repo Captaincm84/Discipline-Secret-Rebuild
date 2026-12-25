@@ -1,5 +1,6 @@
 import type { Candle } from "./market-scanner.ts";
 import { emaCrossoverSignals, type StrategyRules } from "./strategy-rules.ts";
+import { tradeMetrics } from "./backtest-metrics.ts";
 
 export type BacktestOptions = StrategyRules & { capital: number; feeBps: number; slippageBps: number };
 export type SimulatedTrade = { entryTime: string; exitTime: string; entry: number; exit: number; pnl: number; reason: "EMA exit" | "End of data" };
@@ -35,5 +36,5 @@ export function runBacktest(candles: Candle[], options: BacktestOptions) {
   if (position) closePosition(candles.at(-1)!.close,candles.at(-1)!.time,"End of data");
   peak = Math.max(peak,cash); maxDrawdown = Math.max(maxDrawdown,(peak-cash)/peak*100);
   equityCurve.push({time:candles.at(-1)!.time,equity:cash});
-  return { trades, equityCurve, finalCapital:cash, returnPercent:(cash/capital-1)*100, maxDrawdown, winRate:trades.length ? trades.filter(t => t.pnl > 0).length/trades.length*100 : 0 };
+  return { trades, equityCurve, metrics:tradeMetrics(trades), finalCapital:cash, returnPercent:(cash/capital-1)*100, maxDrawdown, winRate:trades.length ? trades.filter(t => t.pnl > 0).length/trades.length*100 : 0 };
 }
