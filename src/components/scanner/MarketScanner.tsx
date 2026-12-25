@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { parseMarketCsv, sampleMarketCsv, scanCandles, type Candle, type ScanResult } from "@/lib/market-scanner";
 import { loadCryptoCandles, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import { ChartAnalysisPanel } from "./ChartAnalysisPanel";
 import { AnalysisModules } from "./AnalysisModules";
 import { BacktestPanel } from "./BacktestPanel";
 import { ResearchModules } from "./ResearchModules";
+import { PaperLimitOrders } from "./PaperLimitOrders";
+import { DataFreshness } from "./DataFreshness";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -14,6 +16,27 @@ export function MarketScanner() {
   const [loading, setLoading] = useState(false);
   const [groups, setGroups] = useState<Map<string, Candle[]>>(new Map());
   const [selected, setSelected] = useState("");
+  const [loadedInterval,setLoadedInterval] = useState<MarketInterval | null>(null);
+  const [autoRefresh,setAutoRefresh] = useState(false);
+  const [refreshError,setRefreshError] = useState("");
+  useEffect(() => {
+    if (!autoRefresh || !loadedInterval) return;
+    const controller = new AbortController();
+    let running = false;
+    const refresh = async () => {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const data = await loadCryptoCandles(loadedInterval,controller.signal);
+        if (controller.signal.aborted) return;
+        const ranked = [...data].map(([symbol,rows])=>scanCandles(symbol,rows)).filter((r): r is ScanResult=>r!==null).sort((a,b)=>b.score-a.score);
+        setGroups(data); setResults(ranked); setRefreshError("");
+      } catch (e) { if (!controller.signal.aborted) setRefreshError(e instanceof Error ? e.message : "Refresh failed."); }
+      finally { running=false; }
+    };
+    const timer=window.setInterval(()=>void refresh(),60000);
+    return ()=>{ controller.abort(); window.clearInterval(timer); };
+  },[autoRefresh,loadedInterval]);
   function useCandles(data: Map<string, Candle[]>) {
     const ranked = [...data].map(([symbol, rows]) => scanCandles(symbol, rows)).filter((r): r is ScanResult => r !== null).sort((a,b) => b.score-a.score);
     setGroups(data); setResults(ranked); setSelected(ranked[0]?.symbol || "");
@@ -23,6 +46,7 @@ export function MarketScanner() {
     setLoading(true); setError("");
     try {
       useCandles(await loadCryptoCandles(interval));
+      setLoadedInterval(interval); setRefreshError("");
       setMessage(`Binance Spot · ${interval} · closed candles · loaded ${new Date().toLocaleTimeString()}`);
     } catch (e) { useCandles(new Map()); setError(e instanceof Error ? e.message : "Market data request failed."); }
     finally { setLoading(false); }
@@ -30,6 +54,7 @@ export function MarketScanner() {
   function run(csv: string, source: string) {
     try {
       const groups = parseMarketCsv(csv);
+      setLoadedInterval(null); setAutoRefresh(false); setRefreshError("");
       const ranked = useCandles(groups); setError("");
       setMessage(`${source} · ${ranked.length} ranked symbols · ${groups.size - ranked.length} skipped (fewer than 21 candles).`);
     } catch (e) { useCandles(new Map()); setError(e instanceof Error ? e.message : "Could not read CSV."); }
@@ -56,9 +81,11 @@ export function MarketScanner() {
     {selected && groups.has(selected) && <>
       <label className="flex items-center gap-3 text-sm">Analyze symbol <select value={selected} onChange={e => setSelected(e.target.value)} className="rounded-md border border-border bg-card px-3 py-2">{results.map(r => <option key={r.symbol}>{r.symbol}</option>)}</select></label>
       <ChartAnalysisPanel symbol={selected} candles={groups.get(selected)!} />
+      <DataFreshness candles={groups.get(selected)!} crypto={loadedInterval !== null} auto={autoRefresh} onAuto={setAutoRefresh} refreshError={refreshError} />
       <AnalysisModules key={selected + message} symbol={selected} candles={groups.get(selected)!} />
       <BacktestPanel key={selected + message} symbol={selected} candles={groups.get(selected)!} />
       <ResearchModules key={selected + message} symbol={selected} candles={groups.get(selected)!} />
+      <PaperLimitOrders key={selected + message} symbol={selected} candle={groups.get(selected)!.at(-1)!} />
     </>}
     <p className="text-xs text-muted-foreground">Score is a simple ranking heuristic using EMA distance, RSI and relative volume. It does not predict returns or place orders.</p>
   </div>;

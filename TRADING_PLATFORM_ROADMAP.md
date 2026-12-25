@@ -4,12 +4,12 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | Historical CSV scanner, synthetic demo, on-demand Binance Spot candles and MT5 CSV exporter implemented | Add scheduled collection, persistent candles and freshness checks |
+| 1 Market data and scanner | CSV scanner, Binance Spot candles, MT5 CSV exporter, freshness indicator and optional browser refresh implemented | Add server-side collection and persistent candles |
 | 2 Chart analysis | Candlestick chart, swing pivots, trend, nearby levels, basic candle patterns, double top/bottom candidates and 15m/1h/4h comparison implemented | Add structure breaks, more chart patterns and validated setup rules |
-| 3 News and calendar | Manual session event list and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
+| 3 News and calendar | Manual event list, timezone-aware CSV import and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Pending | Define outputs and combine analysis with mandatory risk checks |
 | 5 Backtesting and risk | Virtual sizing, EMA backtest, 70/30 split, two rolling holdout windows and paper exposure/loss limits implemented | Add portfolio limits, parameter tuning and more execution models |
-| 6 Paper trading | Workspace-saved virtual fill ledger and CSV journal export implemented | Add simulated pending order types and detailed journal records |
+| 6 Paper trading | Workspace-saved virtual ledger, CSV journal export and simulated limit orders implemented | Add richer fill models and detailed journal records |
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
 
 The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
@@ -19,6 +19,8 @@ The chart panel uses two closed candles on each side to confirm a pivot. Trend c
 The backtest uses closed-candle EMA crossover signals at the next open, fractional units, configurable fees and slippage, and closes any remaining position at the final close. It reports close-based drawdown and excludes margin, funding and liquidity constraints. Results are illustrative.
 
 The research modules use manually entered session calendar/news events, independent 70/30 backtest segments and fixed-rule rolling holdout windows. Paper ledgers are saved per symbol to the account workspace and can be exported as CSV. Fills use the last loaded close. No live orders are sent. Workspace sync depends on the existing account service and browser connectivity.
+
+Optional Binance refresh runs every 60 seconds while the scanner page is open. Freshness estimates the candle interval from timestamps. Paper limit orders are checked manually against a later loaded closed candle and fill at that close when the limit is met and risk checks pass. Calendar CSV columns are `title,time,impact,kind`; timestamps must include a timezone, impact must be Low/Medium/High and kind News/Calendar.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 

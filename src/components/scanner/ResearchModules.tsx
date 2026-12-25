@@ -6,6 +6,7 @@ import { useAccountWorkspace } from "@/lib/account-workspace";
 import { checkPaperLimits, defaultPaperLimits, validatePaperLimits } from "@/lib/paper-limits";
 import { paperJournalCsv } from "@/lib/paper-journal";
 import { walkForward } from "@/lib/strategy-validation";
+import { parseCalendarCsv } from "@/lib/calendar-csv";
 import type { Candle } from "@/lib/market-scanner";
 
 const card = "rounded-xl border border-border bg-card p-4 space-y-3";
@@ -79,6 +80,8 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
         <label className="text-sm">Type<select className={input} value={kind} onChange={e=>setKind(e.target.value as MarketEvent["kind"])}><option>Calendar</option><option>News</option></select></label>
       </div>
       <button className={button} onClick={addEvent}>Add event</button>
+      <label className="ml-2 rounded-md border border-border px-4 py-2 text-sm cursor-pointer">Import calendar CSV<input className="sr-only" type="file" accept=".csv,text/csv" onChange={async e=>{ const file=e.target.files?.[0]; if (!file) return; try { const imported=parseCalendarCsv(await file.text()); setEvents(old=>[...old,...imported.map(x=>({...x,id:crypto.randomUUID()}))].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time))); setEventError(""); } catch(err) { setEventError(err instanceof Error ? err.message : "Could not import CSV."); } }}/></label>
+      <p className="text-xs text-muted-foreground">CSV columns: title,time,impact,kind. Use ISO times with a timezone, Low/Medium/High and News/Calendar.</p>
       {eventError && <p role="alert" className="text-sm text-loss">{eventError}</p>}
       <p className="text-sm">High-impact events within ±30 min of now · {nearby.length}</p>
       {events.map(e=><div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 text-sm"><span>{e.title} · {e.kind} · {e.impact} · {new Date(e.time).toLocaleString()}</span><button onClick={()=>setEvents(list=>list.filter(x=>x.id!==e.id))} className="text-muted-foreground">Remove</button></div>)}
