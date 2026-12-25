@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { defaultPortfolioLimits, portfolioExposure, validatePortfolioLimits } from "@/lib/portfolio-limits";
 import type { Candle } from "@/lib/market-scanner";
+import { fetchCryptoMarks } from "@/lib/crypto-marks";
+import { cryptoSymbols } from "@/lib/crypto-market-data";
 
 function localDateTime(iso: string) {
   const date=new Date(iso); if (!Number.isFinite(date.getTime())) return "";
@@ -15,6 +17,28 @@ export function PortfolioRiskPanel({symbol,candle}: {symbol:string; candle:Candl
   const [rate,setRate]=useState(config.marks[symbol] ? String(config.marks[symbol].quoteToAccount) : "");
   const [asOf,setAsOf]=useState(localDateTime(config.marks[symbol]?.asOf || candle.time));
   const [message,setMessage]=useState("");
+  const [autoMarks,setAutoMarks]=useState(false), [loadingMarks,setLoadingMarks]=useState(false);
+  const latest=useRef({data,update,config}); latest.current={data,update,config};
+  async function refreshCryptoMarks() {
+    if (latest.current.config.currency!=="USDT") return;
+    const symbols=[symbol,...Object.entries(latest.current.data.paperLedgers || {}).filter(([,l])=>l.units>0).map(([s])=>s)];
+    if (!symbols.some(s=>cryptoSymbols.some(c=>c===s))) { setMessage("No supported crypto symbols to refresh."); return; }
+    setLoadingMarks(true);
+    try {
+      const marks=await fetchCryptoMarks(symbols);
+      if (latest.current.config.currency!=="USDT") return;
+      const current=latest.current.config;
+      latest.current.update({portfolioLimits:{...current,marks:{...current.marks,...marks}}});
+      setMessage(`Refreshed ${Object.keys(marks).length} Binance USDT marks.`);
+    } catch(e) { setMessage(e instanceof Error ? e.message : "Crypto mark refresh failed."); }
+    finally { setLoadingMarks(false); }
+  }
+  const refreshRef=useRef(refreshCryptoMarks); refreshRef.current=refreshCryptoMarks;
+  useEffect(()=>{
+    if (!autoMarks || config.currency!=="USDT") return;
+    const timer=window.setInterval(()=>{ if (!document.hidden) void refreshRef.current(); },300000);
+    return ()=>window.clearInterval(timer);
+  },[autoMarks,config.currency]);
   const input="w-full rounded-md border border-border bg-background px-3 py-2";
   let summary: ReturnType<typeof portfolioExposure> | null=null;
   try { summary=portfolioExposure(data.paperLedgers || {},config); } catch { /* Invalid saved configuration is reported when saving. */ }
@@ -44,6 +68,11 @@ export function PortfolioRiskPanel({symbol,candle}: {symbol:string; candle:Candl
       <label className="text-sm">Max gross exposure %<input className={input} type="number" value={limit} onChange={e=>setLimit(e.target.value)}/></label></div>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> Enforce portfolio limit on paper buys</label>
     <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground" onClick={saveSettings}>Save portfolio settings</button>
+    <div className="border-t border-border pt-3 space-y-2"><h3 className="font-medium">Automatic Crypto Marks</h3>
+      <p className="text-xs text-muted-foreground">Binance USDT prices can be used directly only when the saved account currency is USDT. Other conversions remain manual.</p>
+      <button disabled={config.currency!=="USDT" || loadingMarks} className="rounded-md border border-border px-4 py-2 disabled:opacity-50" onClick={refreshCryptoMarks}>{loadingMarks ? "Refreshing…" : "Refresh crypto marks"}</button>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={config.currency!=="USDT"} checked={autoMarks} onChange={e=>setAutoMarks(e.target.checked)}/> Refresh every 5 minutes while this panel is open</label>
+    </div>
     <div className="border-t border-border pt-3 space-y-2"><h3 className="font-medium">Valuation mark · {symbol}</h3>
       <p className="text-xs text-muted-foreground">Enter the quote price and the value of one quote-currency unit in {config.currency}. Marks older than 24 hours block new buys when enforcement is on.</p>
       <div className="grid gap-2 sm:grid-cols-3"><label className="text-sm">Quote price<input className={input} type="number" step="any" value={price} onChange={e=>setPrice(e.target.value)}/></label>

@@ -13,6 +13,8 @@ export function runBacktest(candles: Candle[], options: BacktestOptions) {
   let cash = capital, position: { units: number; cost: number; entry: number; time: string } | null = null;
   let peak = capital, maxDrawdown = 0;
   const trades: SimulatedTrade[] = [];
+  const equityCurve: {time:string; equity:number}[] = [{time:candles[0].time,equity:capital}];
+  const curveStep=Math.max(1,Math.ceil(candles.length/250));
   function closePosition(price: number, time: string, reason: SimulatedTrade["reason"]) {
     if (!position) return;
     const exit = price*(1-slip), proceeds = position.units*exit*(1-fee);
@@ -27,9 +29,11 @@ export function runBacktest(candles: Candle[], options: BacktestOptions) {
       position = {units,cost:cash,entry,time:candle.time}; cash = 0;
     } else if (signal === "Exit long" && position) closePosition(candle.open,candle.time,"EMA exit");
     const equity = cash + (position ? position.units*candle.close : 0);
+    if (i%curveStep===0 && i<candles.length-1) equityCurve.push({time:candle.time,equity});
     peak = Math.max(peak,equity); maxDrawdown = Math.max(maxDrawdown,(peak-equity)/peak*100);
   }
   if (position) closePosition(candles.at(-1)!.close,candles.at(-1)!.time,"End of data");
   peak = Math.max(peak,cash); maxDrawdown = Math.max(maxDrawdown,(peak-cash)/peak*100);
-  return { trades, finalCapital:cash, returnPercent:(cash/capital-1)*100, maxDrawdown, winRate:trades.length ? trades.filter(t => t.pnl > 0).length/trades.length*100 : 0 };
+  equityCurve.push({time:candles.at(-1)!.time,equity:cash});
+  return { trades, equityCurve, finalCapital:cash, returnPercent:(cash/capital-1)*100, maxDrawdown, winRate:trades.length ? trades.filter(t => t.pnl > 0).length/trades.length*100 : 0 };
 }

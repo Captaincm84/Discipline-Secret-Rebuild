@@ -8,6 +8,7 @@ import { paperJournalCsv } from "@/lib/paper-journal";
 import { walkForward, selectWalkForward } from "@/lib/strategy-validation";
 import { parseCalendarCsv } from "@/lib/calendar-csv";
 import { checkPortfolioBuy, defaultPortfolioLimits } from "@/lib/portfolio-limits";
+import { paperPnl } from "@/lib/paper-pnl";
 import type { Candle } from "@/lib/market-scanner";
 
 const card = "rounded-xl border border-border bg-card p-4 space-y-3";
@@ -37,6 +38,7 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   const [now,setNow] = useState(Date.now);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
   const last = candles.at(-1)!;
+  const pnl = paperPnl(ledger,last.close);
   const nearby = eventRisk(events,now);
   function addEvent() {
     const timestamp = Date.parse(time);
@@ -114,6 +116,8 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
       <button className="rounded-md border border-border px-4 py-2" onClick={saveLimits}>Save paper limits</button>
       {limitMessage && <p className="text-sm" role="status">{limitMessage}</p>}
       <p className="text-sm">Virtual cash {ledger.cash.toFixed(2)} · Units {ledger.units.toLocaleString(undefined,{maximumFractionDigits:8})} · Equity {(ledger.cash+ledger.units*last.close).toFixed(2)}</p>
+      <div className="grid gap-2 sm:grid-cols-3">{[["Realized P&L",pnl.realized],["Unrealized P&L",pnl.unrealized],["Average entry",pnl.averageEntry]].map(([label,value])=><div key={label} className="rounded-md border border-border p-3 text-sm"><p className="text-muted-foreground">{label}</p><p className="font-medium">{Number(value).toFixed(4)}</p></div>)}</div>
+      <p className="text-xs text-muted-foreground">Weighted average entry, using the last loaded close. Excludes fees.</p>
       <label className="block text-sm">Units<input className={input} type="number" min="0" step="any" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
       <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>fill("Buy")}>Paper buy</button><button className={button} onClick={()=>fill("Sell")}>Paper sell</button><button className="rounded-md border border-border px-4 py-2" onClick={exportJournal}>Export journal CSV</button><button className="rounded-md border border-border px-4 py-2" onClick={()=>setConfirmReset(true)}>Reset simulation</button></div>
       {confirmReset && <div className="text-sm space-x-2"><span>Reset this symbol’s saved virtual ledger?</span><button className="text-loss" onClick={()=>{update({paperLedgers:{...workspace.paperLedgers,[symbol]:createPaperLedger(10000)}});setConfirmReset(false);setPaperError("");}}>Confirm reset</button><button onClick={()=>setConfirmReset(false)}>Cancel</button></div>}
