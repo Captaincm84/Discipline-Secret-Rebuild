@@ -12,6 +12,7 @@ import { PortfolioRiskPanel } from "./PortfolioRiskPanel";
 import { SavedDatasets } from "./SavedDatasets";
 import { SystemOverview } from "./SystemOverview";
 import { MarketSyncMonitor, type Report } from "./MarketSyncMonitor";
+import { DailyMarketReports } from "./DailyMarketReports";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -82,6 +83,7 @@ export function MarketScanner() {
     <SavedDatasets groups={groups} onLoad={(data,name)=>{setLoadedInterval(null);setAutoRefresh(false);setRefreshError("");useCandles(data);setError("");setMessage(`Saved dataset · ${name}`);}} />
     <SystemOverview groups={groups} syncReport={syncReport}/>
     <MarketSyncMonitor onReport={setSyncReport}/>
+    <DailyMarketReports/>
     {results.length > 0 && <section className="rounded-xl border border-border bg-card p-4 overflow-x-auto">
       <h2 className="mb-3 font-semibold">Ranked watchlist</h2>
       <table className="w-full text-sm text-left tabular-nums"><thead><tr className="text-muted-foreground">{["Symbol","Close","EMA 20","RSI 14","ATR 14","Relative volume","Score / 100"].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead>
