@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { marketHealth } from "./server/market-health.mjs";
 import { readDailyReports } from "./server/daily-reports.mjs";
+import { fetchFedNews } from "./server/fed-news.mjs";
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 
@@ -27,6 +28,13 @@ export default defineConfig(({mode})=>({
           const rows=await readDailyReports(fetch,env);
           res.setHeader("Content-Type","application/json"); res.end(JSON.stringify({rows}));
         } catch { res.statusCode=503; res.end(); }
+      });
+      server.middlewares.use("/api/market-news",async(req,res)=>{
+        if (req.method!=="GET") { res.statusCode=405; res.end(); return; }
+        try {
+          const items=await fetchFedNews();
+          res.setHeader("Content-Type","application/json");res.end(JSON.stringify({items,checkedAt:new Date().toISOString()}));
+        } catch { res.statusCode=502;res.end(); }
       });
     }
   }],

@@ -24,6 +24,7 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   const [impact,setImpact] = useState<MarketEvent["impact"]>("Medium");
   const [kind,setKind] = useState<MarketEvent["kind"]>("Calendar");
   const [eventError,setEventError] = useState("");
+  const [icsMessage,setIcsMessage]=useState("");
   const [validation,setValidation] = useState<ReturnType<typeof validateChronologically> | null>(null);
   const [validationError,setValidationError] = useState("");
   const [fast,setFast] = useState("10"), [slow,setSlow] = useState("20");
@@ -93,6 +94,18 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
       </div>
       <button className={button} onClick={addEvent}>Add event</button>
       <label className="ml-2 rounded-md border border-border px-4 py-2 text-sm cursor-pointer">Import calendar CSV<input className="sr-only" type="file" accept=".csv,text/csv" onChange={async e=>{ const file=e.target.files?.[0]; if (!file) return; try { const imported=parseCalendarCsv(await file.text()).map(x=>({...x,id:crypto.randomUUID()})); update({marketEvents:mergeMarketEvents(events,imported)}); setEventError(""); } catch(err) { setEventError(err instanceof Error ? err.message : "Could not import CSV."); } }}/></label>
+      <label className="ml-2 rounded-md border border-border px-4 py-2 text-sm cursor-pointer">Import calendar ICS<input className="sr-only" type="file" accept=".ics,text/calendar" onChange={async e=>{
+        const file=e.target.files?.[0]; e.target.value=""; if (!file) return;
+        try {
+          if (file.size>2_000_000) throw Error("Calendar file must be under 2 MB.");
+          const {parseCalendarIcs}=await import("@/lib/calendar-ics");
+          const {events:imported,skipped}=parseCalendarIcs(await file.text(),impact);
+          const merged=mergeMarketEvents(events,imported.map(x=>({...x,id:crypto.randomUUID()})));
+          update({marketEvents:merged}); setEventError(""); setIcsMessage(`Added ${merged.length-events.length} events; ${skipped} unsupported events skipped.`);
+        } catch(err) {setIcsMessage("");setEventError(err instanceof Error?err.message:"Could not import calendar.");}
+      }}/></label>
+      <p className="text-xs text-muted-foreground">ICS imports use the selected Impact for all events. All-day, recurring and timezone-free events are skipped. Review times and impact after import. <a className="underline" href="https://www.bls.gov/help/hlpical.htm" target="_blank" rel="noreferrer">BLS calendar information</a></p>
+      {icsMessage && <p role="status" className="text-sm">{icsMessage}</p>}
       <p className="text-xs text-muted-foreground">CSV columns: title,time,impact,kind. Use ISO times with a timezone, Low/Medium/High and News/Calendar.</p>
       {eventError && <p role="alert" className="text-sm text-loss">{eventError}</p>}
       <p className="text-sm">High-impact events within ±30 min of now · {nearby.length}</p>

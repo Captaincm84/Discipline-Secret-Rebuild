@@ -6,7 +6,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 |---|---|---|
 | 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, quality checks, local SQLite collector, shared Supabase candles and sync monitor implemented | Expand historical coverage and licensed Forex collection |
 | 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and chronological breakout observations implemented | Evaluate on larger unseen historical datasets |
-| 3 News and calendar | Workspace-saved event list, timezone-aware CSV import and high-impact time window linked to decision preview | Select licensed data provider and add automatic news and calendar feeds |
+| 3 News and calendar | Workspace event list, CSV and timezone-aware ICS import, high-impact window and official Federal Reserve monetary-policy headlines implemented | Add a permitted automatic economic calendar provider and broader news coverage |
 | 4 Five agents | Rule-based five-review preview, EMA explanations, symbol-level paper risk check and saved decision journal implemented | Add independent live inputs and validated risk checks |
 | 5 Backtesting and risk | Virtual sizing, backtests with equity curves, validation, parameter selection, paper limits and cross-symbol gross exposure implemented | Add additional currency conversions and execution models |
 | 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L, simulated limit/stop orders and configurable paper fees/slippage implemented | Add richer execution and liquidity models |
@@ -24,7 +24,7 @@ Optional Binance refresh runs every 60 seconds while the scanner page is open. F
 
 Cross-symbol paper limits use a user-defined account currency, capital base and manually dated quote-conversion marks. When enabled, missing marks or marks older than 24 hours block new buys. Exposure is gross position value; symbol cash balances remain separate. Changing account currency clears conversion marks for re-entry.
 
-When the saved account currency is USDT, supported Binance crypto marks can be refreshed from public prices. Optional refresh runs every five minutes while the panel is open. Other currencies and Forex marks remain manual. Paper P&L uses weighted average cost and excludes fees.
+When the saved account currency is USDT, supported Binance crypto marks can be refreshed from public prices. Optional refresh runs every five minutes while the panel is open. Other currencies and Forex marks remain manual. Paper P&L uses weighted average cost and includes configured paper fees.
 
 Candle quality reports invalid values, duplicate timestamps, ordering and unusually large intervals. Paper stop orders trigger on a later closed candle and fill at its close. Backtest metrics include profit factor, expectancy and average loss based on simulated net trade P&L.
 
@@ -44,4 +44,6 @@ Before relying on a strategy, validate it on unseen data and run a forward paper
 
 Chart setup checks compare the latest close with pivots confirmed on earlier candles. The optional candle-range paper fill model uses high and low to detect triggers and the opening price for gaps. Intracandle ordering and liquidity remain unmodeled.
 
-Breakout validation compares directional forward close changes in chronological segments, using at most 2,000 candles. It does not estimate executable returns. Paper fills can include configurable quote-currency fees and adverse slippage, with limit prices respected. The operational snapshot exports aggregate workspace counts and the latest shared candle health report. Scheduled reports remain pending.
+Breakout validation compares directional forward close changes in chronological segments, using at most 2,000 candles. It does not estimate executable returns. Paper fills can include configurable quote-currency fees and adverse slippage, with limit prices respected. The operational snapshot exports aggregate workspace counts and the latest shared candle health report. Daily reports can be scheduled in Supabase.
+
+Daily market reports can be scheduled in Supabase using the optional daily report SQL. The Federal Reserve monetary-policy RSS is refreshed while the scanner is open. Calendar ICS import supports timed, timezone-aware, non-recurring events; review imported times and impact. BLS automated calendar retrieval was unavailable during implementation, so no automatic BLS feed is included.
