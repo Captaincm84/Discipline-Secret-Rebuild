@@ -4,12 +4,13 @@ import { runBacktest, type BacktestOptions } from "@/lib/backtest";
 import type { Candle } from "@/lib/market-scanner";
 import { EquityCurve } from "./EquityCurve";
 import { validateBreakouts } from "@/lib/setup-validation";
+import { CurrencyConverter } from "./CurrencyConverter";
 
-const fields: [keyof BacktestOptions, string][] = [["fast","Fast EMA period"],["slow","Slow EMA period"],["capital","Virtual capital"],["feeBps","Fee per side (bps)"],["slippageBps","Slippage per side (bps)"]];
+const fields: [keyof BacktestOptions, string][] = [["fast","Fast EMA period"],["slow","Slow EMA period"],["capital","Virtual capital"],["feeBps","Fee per side (bps)"],["slippageBps","Slippage per side (bps)"],["spreadBps","Full spread (bps)"]];
 
 export function BacktestPanel({ symbol, candles }: { symbol: string; candles: Candle[] }) {
   const patterns = findChartPatterns(candles);
-  const [settings, setSettings] = useState<Record<keyof BacktestOptions,string>>({fast:"10",slow:"20",capital:"10000",feeBps:"10",slippageBps:"5"});
+  const [settings, setSettings] = useState<Record<keyof BacktestOptions,string>>({fast:"10",slow:"20",capital:"10000",feeBps:"10",slippageBps:"5",spreadBps:"0"});
   const [result, setResult] = useState<ReturnType<typeof runBacktest> | null>(null);
   const [error, setError] = useState("");
   const [setupResult,setSetupResult]=useState<ReturnType<typeof validateBreakouts>|null>(null);
@@ -53,10 +54,16 @@ export function BacktestPanel({ symbol, candles }: { symbol: string; candles: Ca
       <h2 className="font-semibold">Backtest Results</h2>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{[["Final capital",result.finalCapital.toFixed(2)],["Return",`${result.returnPercent.toFixed(2)}%`],["Max drawdown",`${result.maxDrawdown.toFixed(2)}%`],["Win rate",`${result.winRate.toFixed(1)}%`]].map(([label,value]) => <div key={label} className="rounded-md border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="font-semibold">{value}</p></div>)}</div>
       <p className="text-sm">{result.trades.length} simulated trades</p>
+      <p className="text-sm">Estimated costs · Fees {result.executionCosts.fees.toFixed(2)} · Slippage {result.executionCosts.slippage.toFixed(2)} · Spread {result.executionCosts.spread.toFixed(2)}</p>
+      <p className="text-xs text-muted-foreground">Full spread is split across entry and exit. Costs are in quote currency.</p>
       <div className="grid gap-2 sm:grid-cols-3">{[["Profit factor",result.metrics.profitFactor===null ? "No losing trades" : result.metrics.profitFactor.toFixed(2)],["Expectancy / trade",result.metrics.expectancy.toFixed(2)],["Average loss",result.metrics.averageLoss.toFixed(2)]].map(([label,value])=><div key={label} className="rounded-md border border-border p-3 text-sm"><p className="text-muted-foreground">{label}</p><p className="font-medium">{value}</p></div>)}</div>
       <EquityCurve points={result.equityCurve}/>
       {result.trades.length > 0 && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Entry time","Exit time","Entry","Exit","P&L","Reason"].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{result.trades.slice(-100).map((t,i) => <tr key={i} className="border-t border-border">{[t.entryTime,t.exitTime,t.entry.toFixed(4),t.exit.toFixed(4),t.pnl.toFixed(2),t.reason].map((v,j) => <td key={j} className="p-2 whitespace-nowrap">{v}</td>)}</tr>)}</tbody></table></div>}
       <p className="text-xs text-muted-foreground">Uses available virtual cash, fractional units and per-side costs. Open positions close at the final candle close. Drawdown uses candle-close equity. Results are in quote currency and do not predict future returns.</p>
     </section>}
+    {result && <>
+      <p className="text-xs text-muted-foreground">Convert final capital at a single reference or manual rate. Confirm the quote currency below. This is not historical currency-adjusted performance.</p>
+      <CurrencyConverter amount={result.finalCapital} initialFrom={symbol.endsWith("USDT")?"USDT":/^[A-Z]{6}$/.test(symbol)?symbol.slice(-3):"USD"}/>
+    </>}
   </div>;
 }

@@ -14,6 +14,7 @@ import { SystemOverview } from "./SystemOverview";
 import { MarketSyncMonitor, type Report } from "./MarketSyncMonitor";
 import { DailyMarketReports } from "./DailyMarketReports";
 import { OfficialMarketNews } from "./OfficialMarketNews";
+import { CurrencyConverter } from "./CurrencyConverter";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -86,6 +87,7 @@ export function MarketScanner() {
     <MarketSyncMonitor onReport={setSyncReport}/>
     <DailyMarketReports/>
     <OfficialMarketNews/>
+    <CurrencyConverter/>
     {results.length > 0 && <section className="rounded-xl border border-border bg-card p-4 overflow-x-auto">
       <h2 className="mb-3 font-semibold">Ranked watchlist</h2>
       <table className="w-full text-sm text-left tabular-nums"><thead><tr className="text-muted-foreground">{["Symbol","Close","EMA 20","RSI 14","ATR 14","Relative volume","Score / 100"].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead>

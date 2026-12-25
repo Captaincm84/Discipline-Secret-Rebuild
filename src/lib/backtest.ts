@@ -2,15 +2,21 @@ import type { Candle } from "./market-scanner.ts";
 import { emaCrossoverSignals, type StrategyRules } from "./strategy-rules.ts";
 import { tradeMetrics } from "./backtest-metrics.ts";
 
-export type BacktestOptions = StrategyRules & { capital: number; feeBps: number; slippageBps: number };
+export type BacktestOptions = StrategyRules & { capital: number; feeBps: number; slippageBps: number; spreadBps?:number };
 export type SimulatedTrade = { entryTime: string; exitTime: string; entry: number; exit: number; pnl: number; reason: "EMA exit" | "End of data" };
 export function runBacktest(candles: Candle[], options: BacktestOptions) {
-  const { capital, feeBps, slippageBps } = options;
-  if (!Number.isFinite(capital) || capital <= 0 || ![feeBps,slippageBps].every(n => Number.isFinite(n) && n >= 0 && n < 1000)) throw Error("Enter positive capital and costs between 0 and 999 bps.");
+  const { capital, feeBps, slippageBps, spreadBps=0 } = options;
+  if (!Number.isFinite(capital) || capital <= 0 || ![feeBps,slippageBps,spreadBps].every(n => Number.isFinite(n) && n >= 0 && n < 1000)) throw Error("Enter positive capital and costs between 0 and 999 bps.");
   if (candles.length < options.slow+2) throw Error("More candles are needed for these EMA periods.");
   if (candles.some(c => ![c.open,c.close].every(n => Number.isFinite(n) && n > 0))) throw Error("Invalid candle prices.");
   const signals = emaCrossoverSignals(candles, options);
-  const fee = feeBps/10000, slip = slippageBps/10000;
+  const fee = feeBps/10000, slip = (slippageBps+spreadBps/2)/10000;
+  const executionCosts={fees:0,slippage:0,spread:0};
+  function recordCosts(rawPrice:number,units:number,executionPrice:number) {
+    executionCosts.fees+=units*executionPrice*fee;
+    executionCosts.slippage+=units*rawPrice*slippageBps/10000;
+    executionCosts.spread+=units*rawPrice*spreadBps/20000;
+  }
   let cash = capital, position: { units: number; cost: number; entry: number; time: string } | null = null;
   let peak = capital, maxDrawdown = 0;
   const trades: SimulatedTrade[] = [];
@@ -19,6 +25,7 @@ export function runBacktest(candles: Candle[], options: BacktestOptions) {
   function closePosition(price: number, time: string, reason: SimulatedTrade["reason"]) {
     if (!position) return;
     const exit = price*(1-slip), proceeds = position.units*exit*(1-fee);
+    recordCosts(price,position.units,exit);
     trades.push({entryTime:position.time,exitTime:time,entry:position.entry,exit,pnl:proceeds-position.cost,reason});
     cash += proceeds; position = null;
   }
@@ -27,6 +34,7 @@ export function runBacktest(candles: Candle[], options: BacktestOptions) {
     // Signals use the previous close and execute at the next candle's open.
     if (signal === "Enter long" && !position) {
       const entry = candle.open*(1+slip), units = cash/(entry*(1+fee));
+      recordCosts(candle.open,units,entry);
       position = {units,cost:cash,entry,time:candle.time}; cash = 0;
     } else if (signal === "Exit long" && position) closePosition(candle.open,candle.time,"EMA exit");
     const equity = cash + (position ? position.units*candle.close : 0);
@@ -36,5 +44,5 @@ export function runBacktest(candles: Candle[], options: BacktestOptions) {
   if (position) closePosition(candles.at(-1)!.close,candles.at(-1)!.time,"End of data");
   peak = Math.max(peak,cash); maxDrawdown = Math.max(maxDrawdown,(peak-cash)/peak*100);
   equityCurve.push({time:candles.at(-1)!.time,equity:cash});
-  return { trades, equityCurve, metrics:tradeMetrics(trades), finalCapital:cash, returnPercent:(cash/capital-1)*100, maxDrawdown, winRate:trades.length ? trades.filter(t => t.pnl > 0).length/trades.length*100 : 0 };
+  return { trades, equityCurve, executionCosts, metrics:tradeMetrics(trades), finalCapital:cash, returnPercent:(cash/capital-1)*100, maxDrawdown, winRate:trades.length ? trades.filter(t => t.pnl > 0).length/trades.length*100 : 0 };
 }

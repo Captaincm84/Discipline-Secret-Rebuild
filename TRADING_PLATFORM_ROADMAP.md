@@ -8,7 +8,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and chronological breakout observations implemented | Evaluate on larger unseen historical datasets |
 | 3 News and calendar | Workspace event list, CSV and timezone-aware ICS import, high-impact window and official Federal Reserve monetary-policy headlines implemented | Add a permitted automatic economic calendar provider and broader news coverage |
 | 4 Five agents | Rule-based five-review preview, candle quality/freshness, planned stop risk, portfolio limits, timed manual news review and saved decision journal implemented | Add broader independent calendar inputs and validate risk assumptions |
-| 5 Backtesting and risk | Virtual sizing, backtests with equity curves, validation, parameter selection, paper limits and cross-symbol gross exposure implemented | Add additional currency conversions and execution models |
+| 5 Backtesting and risk | Virtual sizing, backtests, validation, paper limits, cross-symbol exposure, ECB reference conversion and spread/cost breakdown implemented | Add historical currency conversion and richer execution models |
 | 6 Paper trading | Workspace-saved virtual ledger, CSV journal export, weighted-average P&L, simulated limit/stop orders and configurable paper fees/slippage implemented | Add richer execution and liquidity models |
 | 7 Dashboard and automation | Operational dashboard, market quality monitoring and downloadable snapshots implemented | Add scheduled reports and unattended notifications |
 
@@ -49,3 +49,5 @@ Breakout validation compares directional forward close changes in chronological 
 Daily market reports can be scheduled in Supabase using the optional daily report SQL. The Federal Reserve monetary-policy RSS is refreshed while the scanner is open. Calendar ICS import supports timed, timezone-aware, non-recurring events; review imported times and impact. BLS automated calendar retrieval was unavailable during implementation, so no automatic BLS feed is included.
 
 The decision preview checks candle freshness and quality, estimated long-stop risk against the entered budget, and paper portfolio limits. A manual clear-news review expires after 30 minutes; saved high-impact events override it. Stop risk excludes fees, gaps and slippage. The five reviews are deterministic rules and do not place orders.
+
+The currency converter uses daily ECB reference rates for supported fiat currencies. USDT requires a manual rate. Backtest conversion uses one reference or manual rate for display, without historical FX revaluation. Backtest spread is split between entry and exit and reported alongside fees and slippage.
