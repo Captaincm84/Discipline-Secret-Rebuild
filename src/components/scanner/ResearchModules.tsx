@@ -5,7 +5,7 @@ import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { checkPaperLimits, defaultPaperLimits, validatePaperLimits } from "@/lib/paper-limits";
 import { paperJournalCsv } from "@/lib/paper-journal";
-import { walkForward } from "@/lib/strategy-validation";
+import { walkForward, selectWalkForward } from "@/lib/strategy-validation";
 import { parseCalendarCsv } from "@/lib/calendar-csv";
 import type { Candle } from "@/lib/market-scanner";
 
@@ -30,6 +30,7 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   const [limitMessage,setLimitMessage] = useState("");
   const [confirmReset,setConfirmReset] = useState(false);
   const [folds,setFolds] = useState<ReturnType<typeof walkForward> | null>(null);
+  const [selection,setSelection] = useState<ReturnType<typeof selectWalkForward> | null>(null);
   const [quantity,setQuantity] = useState("1");
   const [paperError,setPaperError] = useState("");
   const [now,setNow] = useState(Date.now);
@@ -69,6 +70,10 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
     try { setFolds(walkForward(candles,{fast:Number(fast),slow:Number(slow),capital:10000,feeBps:10,slippageBps:5})); setValidationError(""); }
     catch(e) { setFolds(null); setValidationError(e instanceof Error ? e.message : "Validation failed."); }
   }
+  function selectParameters() {
+    try { setSelection(selectWalkForward(candles,{capital:10000,feeBps:10,slippageBps:5})); setValidationError(""); }
+    catch(e) { setSelection(null); setValidationError(e instanceof Error ? e.message : "Selection failed."); }
+  }
   return <div className="grid gap-4">
     <section className={card}>
       <h2 className="font-semibold">News & Economic Calendar</h2>
@@ -92,9 +97,12 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
       <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Fast EMA<input className={input} type="number" value={fast} onChange={e=>{setFast(e.target.value);setValidation(null);setFolds(null);}}/></label><label className="text-sm">Slow EMA<input className={input} type="number" value={slow} onChange={e=>{setSlow(e.target.value);setValidation(null);setFolds(null);}}/></label></div>
       <button className={button} onClick={validate}>Validate split</button>
       <button className="ml-2 rounded-md border border-border px-4 py-2" onClick={validateWalkForward}>Walk-forward</button>
+      <button className="ml-2 rounded-md border border-border px-4 py-2" onClick={selectParameters}>Select parameters</button>
       {validationError && <p role="alert" className="text-sm text-loss">{validationError}</p>}
       {validation && <div className="grid gap-2 sm:grid-cols-2">{[["Earlier 70%",validation.earlier],["Holdout 30%",validation.holdout]].map(([label,r])=>{const result=r as typeof validation.earlier;return <div key={String(label)} className="rounded-md border border-border p-3 text-sm"><p className="font-medium">{String(label)}</p><p>Return {result.returnPercent.toFixed(2)}% · {result.trades.length} trades</p><p>Drawdown {result.maxDrawdown.toFixed(2)}%</p></div>;})}</div>}
       {folds && <div className="grid gap-2 sm:grid-cols-2">{folds.map((f,i)=><div key={f.from} className="rounded-md border border-border p-3 text-sm"><p>Window {i+1}</p><p>{new Date(f.from).toLocaleDateString()} – {new Date(f.to).toLocaleDateString()}</p><p>Return {f.returnPercent.toFixed(2)}% · Drawdown {f.maxDrawdown.toFixed(2)}%</p></div>)}</div>}
+      {selection && <div className="grid gap-2 sm:grid-cols-2">{selection.map((s,i)=><div key={s.from} className="rounded-md border border-border p-3 text-sm"><p>Selection window {i+1}</p><p>{s.rules ? `EMA ${s.rules.fast}/${s.rules.slow}` : "No candidate with training trades"}</p>{s.holdout && <p>Holdout return {s.holdout.returnPercent.toFixed(2)}% · Drawdown {s.holdout.maxDrawdown.toFixed(2)}%</p>}</div>)}</div>}
+      <p className="text-xs text-muted-foreground">Parameter selection ranks three EMA pairs by training return minus drawdown, then evaluates the selected pair on the next window.</p>
       <p className="text-xs text-muted-foreground">Uses 10 bps fees and 5 bps slippage per side. A single split does not establish future performance.</p>
     </section>
     <section className={card}>

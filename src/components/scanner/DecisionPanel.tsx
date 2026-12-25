@@ -3,16 +3,37 @@ import { findStructureBreaks } from "@/lib/structure-breaks";
 import { decisionPreview, type PreviewInputs } from "@/lib/decision-preview";
 import type { Candle } from "@/lib/market-scanner";
 import { explainEmaSignal } from "@/lib/strategy-rules";
+import { useAccountWorkspace } from "@/lib/account-workspace";
+import { createPaperLedger } from "@/lib/paper-ledger";
+import { defaultPaperLimits } from "@/lib/paper-limits";
+import { previewPaperBuy } from "@/lib/portfolio-preview";
+import { decisionJournalCsv, type DecisionRecord } from "@/lib/decision-journal";
 
 export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Candle[] }) {
   const breaks = useMemo(()=>findStructureBreaks(candles).slice(-5).reverse(),[candles]);
   const [fast,setFast] = useState("10"), [slow,setSlow] = useState("20");
   const [news,setNews] = useState<PreviewInputs["news"]>("Unknown");
   const [risk,setRisk] = useState("0.5"), [maxRisk,setMaxRisk] = useState("1");
+  const [quantity,setQuantity] = useState("0.001"), [journalMessage,setJournalMessage] = useState("");
+  const {data:workspace,update} = useAccountWorkspace();
+  const portfolio = previewPaperBuy(workspace.paperLedgers?.[symbol] || createPaperLedger(10000),candles.at(-1)!,Number(quantity),workspace.paperLimits || defaultPaperLimits);
+  const records = (workspace.decisionRecords || []).filter(r=>r.symbol===symbol);
+  const rules={fast:Number(fast),slow:Number(slow)};
+  const inputs: PreviewInputs = {news,riskPercent:Number(risk),maxRiskPercent:Number(maxRisk),portfolio:{pass:portfolio.pass,detail:portfolio.detail}};
   let preview: ReturnType<typeof decisionPreview> | null = null, error="";
   let explanation: ReturnType<typeof explainEmaSignal> | null = null;
-  try { const rules={fast:Number(fast),slow:Number(slow)}; explanation=explainEmaSignal(candles,rules); preview=decisionPreview(symbol,candles,rules,{news,riskPercent:Number(risk),maxRiskPercent:Number(maxRisk)}); }
+  try { explanation=explainEmaSignal(candles,rules); preview=decisionPreview(symbol,candles,rules,inputs); }
   catch(e) { error=e instanceof Error ? e.message : "Invalid rules."; }
+  function saveDecision() {
+    if (!preview) return;
+    if ((workspace.decisionRecords || []).length >= 200) { setJournalMessage("Journal limit reached. Export and remove older entries first."); return; }
+    const record: DecisionRecord = {id:crypto.randomUUID(),symbol,savedAt:new Date().toISOString(),candleTime:candles.at(-1)!.time,decision:preview.decision,reviews:preview.modules,inputs,rules,quantity:Number(quantity)};
+    update({decisionRecords:[...(workspace.decisionRecords || []),record]}); setJournalMessage("Decision saved to workspace.");
+  }
+  function exportDecisions() {
+    const url=URL.createObjectURL(new Blob([decisionJournalCsv(records)],{type:"text/csv;charset=utf-8"}));
+    const link=document.createElement("a"); link.href=url; link.download=`decisions-${symbol}.csv`; link.click(); window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
   const input="w-full rounded-md border border-border bg-background px-3 py-2";
   return <div className="grid gap-4">
     <section className="rounded-xl border border-border bg-card p-4 space-y-2">
@@ -34,9 +55,19 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
       <div className="grid gap-2 sm:grid-cols-3"><label className="text-sm">News review<select className={input} value={news} onChange={e=>setNews(e.target.value as PreviewInputs["news"])}><option>Unknown</option><option>Clear</option><option>High impact</option></select></label>
         <label className="text-sm">Proposed risk %<input className={input} type="number" step="any" value={risk} onChange={e=>setRisk(e.target.value)}/></label>
         <label className="text-sm">Maximum risk %<input className={input} type="number" step="any" value={maxRisk} onChange={e=>setMaxRisk(e.target.value)}/></label></div>
+      <label className="block text-sm">Proposed paper units<input className={input} type="number" min="0" step="any" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
+      <p className="text-xs text-muted-foreground">Symbol paper equity {portfolio.equity.toFixed(2)} · Current exposure {portfolio.exposure.toFixed(1)}% · {portfolio.detail}</p>
       {preview?.modules.map(m=><div key={m.name} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 text-sm"><span>{m.name} · {m.detail}</span><span className={m.pass ? "text-profit" : "text-muted-foreground"}>{m.pass ? "Pass" : "Wait"}</span></div>)}
       {preview && <p className="font-semibold text-sm">Preview · {preview.decision}</p>}
-      <p className="text-xs text-muted-foreground">Requires score ≥ 70, uptrend, a fresh EMA entry signal, clear news and risk within the entered limit. No orders are placed.</p>
+      <p className="text-xs text-muted-foreground">Requires score ≥ 70, uptrend, a fresh EMA entry signal, clear news and paper limits. Risk percentage is manually entered. No orders are placed.</p>
+      <button disabled={!preview} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" onClick={saveDecision}>Save decision snapshot</button>
+    </section>
+    <section className="rounded-xl border border-border bg-card p-4 space-y-2">
+      <h2 className="font-semibold">Decision Journal · {symbol}</h2>
+      <button className="rounded-md border border-border px-3 py-2 text-sm" onClick={exportDecisions}>Export CSV</button>
+      {journalMessage && <p role="status" className="text-sm">{journalMessage}</p>}
+      {!records.length && <p className="text-sm text-muted-foreground">No saved snapshots for this symbol.</p>}
+      {[...records].reverse().slice(0,20).map(r=><div key={r.id} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 text-sm"><span>{new Date(r.savedAt).toLocaleString()} · {r.decision}</span><button onClick={()=>{if(window.confirm("Remove this saved decision?")) update({decisionRecords:(workspace.decisionRecords || []).filter(x=>x.id!==r.id)});}} className="text-muted-foreground">Remove</button></div>)}
     </section>
   </div>;
 }

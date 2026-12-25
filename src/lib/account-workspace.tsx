@@ -3,11 +3,13 @@ import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "./supabase";
 import type { PaperLedger } from "./paper-ledger";
 import type { PaperLimits } from "./paper-limits";
 import type { PaperLimitOrder } from "./paper-limit-orders";
+import type { DecisionRecord } from "./decision-journal";
 
 type Workspace = {
   paperLedgers?: Record<string, PaperLedger>;
   paperLimits?: PaperLimits;
   paperLimitOrders?: Record<string, PaperLimitOrder[]>;
+  decisionRecords?: DecisionRecord[];
   source?: "manual" | "mt5";
   accountId?: string;
   tasks?: unknown[];
