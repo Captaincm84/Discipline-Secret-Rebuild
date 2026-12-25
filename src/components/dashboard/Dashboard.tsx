@@ -21,7 +21,7 @@ import { LatestNews } from "@/components/news/News";
 
 const navMain: [string, LucideIcon][] = [
   ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
-  ["Charts", CandlestickChart], ["News", Newspaper], ["To-Do List", ListTodo],
+  ["Charts", CandlestickChart], ["Market Scanner", BarChart3], ["News", Newspaper], ["To-Do List", ListTodo],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
@@ -86,7 +86,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
+type DashboardPage = "Market Scanner" | "Dashboard" | "Journal" | "Analytics" | "Charts" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const [active, setActive] = useState<string>("Dashboard");

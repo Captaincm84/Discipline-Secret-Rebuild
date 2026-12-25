@@ -1,0 +1,23 @@
+# Trading platform development
+
+Based on the supplied Workflow Trading Platform plan. Start with one market, timeframe and strategy. Keep all execution simulated.
+
+| Phase | Status | Next work |
+|---|---|---|
+| 1 Market data and scanner | Historical CSV scanner, synthetic demo, on-demand Binance Spot candles and MT5 CSV exporter implemented | Add scheduled collection, persistent candles and freshness checks |
+| 2 Chart analysis | Pending | Add structure, levels, patterns and validated setup rules |
+| 3 News and calendar | Pending | Select licensed data provider and add event and sentiment views |
+| 4 Five agents | Pending | Define outputs and combine analysis with mandatory risk checks |
+| 5 Backtesting and risk | Pending | Add candle-by-candle simulation, costs, position sizing and validation |
+| 6 Paper trading | Pending | Implement virtual orders, position tracking and journal records |
+| 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
+
+The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
+
+For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
+
+For Forex on Windows, use an existing MT5 terminal with the desired symbols available and the MetaTrader5 Python package installed. From the project folder run `python tools/export_forex_candles.py --timeframe 1h --symbols EURUSD GBPUSD USDJPY --output forex-candles.csv`, then upload that CSV in Market Scanner. Broker symbol names may have suffixes. Forex volume is tick volume. A continuously running Forex feed is still pending.
+
+NSE is deferred. Its official real-time feed is offered by subscription. Check data licensing and broker plans before adding it.
+
+Before relying on a strategy, validate it on unseen data and run a forward paper test. The supplied plan suggests 30–90 trading days.

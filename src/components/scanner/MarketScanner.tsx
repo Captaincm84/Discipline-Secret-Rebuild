@@ -1,0 +1,49 @@
+import { useState } from "react";
+import { parseMarketCsv, sampleMarketCsv, scanCandles, type ScanResult } from "@/lib/market-scanner";
+import { loadCryptoWatchlist, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
+
+export function MarketScanner() {
+  const [results, setResults] = useState<ScanResult[]>([]);
+  const [message, setMessage] = useState("Load a CSV or explore synthetic demo candles.");
+  const [error, setError] = useState("");
+  const [interval, setInterval] = useState<MarketInterval>("1h");
+  const [loading, setLoading] = useState(false);
+  async function loadCrypto() {
+    setLoading(true); setError("");
+    try {
+      const ranked = await loadCryptoWatchlist(interval);
+      setResults(ranked);
+      setMessage(`Binance Spot · ${interval} · closed candles · loaded ${new Date().toLocaleTimeString()}`);
+    } catch (e) { setResults([]); setError(e instanceof Error ? e.message : "Market data request failed."); }
+    finally { setLoading(false); }
+  }
+  function run(csv: string, source: string) {
+    try {
+      const groups = parseMarketCsv(csv);
+      const ranked = [...groups].map(([symbol, rows]) => scanCandles(symbol, rows)).filter((r): r is ScanResult => r !== null).sort((a,b) => b.score - a.score);
+      setResults(ranked); setError("");
+      setMessage(`${source} · ${ranked.length} ranked symbols · ${groups.size - ranked.length} skipped (fewer than 21 candles).`);
+    } catch (e) { setResults([]); setError(e instanceof Error ? e.message : "Could not read CSV."); }
+  }
+  return <div className="space-y-4">
+    <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+      <h1 className="text-xl font-semibold">Market Scanner</h1>
+      <p className="text-sm text-muted-foreground">Rank closed candles by trend, momentum and relative volume. Load Binance Spot data or import Forex candles from CSV.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <select aria-label="Crypto timeframe" value={interval} disabled={loading} onChange={e => setInterval(e.target.value as MarketInterval)} className="rounded-md border border-border bg-card px-3 py-2">{marketIntervals.map(i => <option key={i} value={i}>{i}</option>)}</select>
+        <button disabled={loading} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" onClick={loadCrypto}>{loading ? "Loading…" : "Load Binance crypto"}</button>
+        <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground" onClick={() => run(sampleMarketCsv(), "Synthetic demo")}>Load demo</button>
+        <label className="rounded-md border border-border px-4 py-2 cursor-pointer">Upload CSV<input className="sr-only" type="file" accept=".csv,text/csv" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { run(await file.text(), file.name); } catch { setError("Could not read file."); } e.target.value = ""; } }} /></label>
+      </div>
+      <p className="text-xs text-muted-foreground">Columns: symbol,time,open,high,low,close,volume. Use at least 21 candles per symbol and one consistent timeframe.</p>
+      <p className="text-sm" role="status">{message}</p>
+      {error && <p role="alert" className="text-loss">{error}</p>}
+    </section>
+    {results.length > 0 && <section className="rounded-xl border border-border bg-card p-4 overflow-x-auto">
+      <h2 className="mb-3 font-semibold">Ranked watchlist</h2>
+      <table className="w-full text-sm text-left tabular-nums"><thead><tr className="text-muted-foreground">{["Symbol","Close","EMA 20","RSI 14","ATR 14","Relative volume","Score / 100"].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+      <tbody>{results.map(r => <tr key={r.symbol} className="border-t border-border">{[r.symbol,r.close.toFixed(2),r.ema.toFixed(2),r.rsi.toFixed(1),r.atr.toFixed(2),`${r.relativeVolume.toFixed(2)}×`,r.score].map((v,i) => <td key={i} className="p-2 whitespace-nowrap">{v}</td>)}</tr>)}</tbody></table>
+    </section>}
+    <p className="text-xs text-muted-foreground">Score is a simple ranking heuristic using EMA distance, RSI and relative volume. It does not predict returns or place orders.</p>
+  </div>;
+}
