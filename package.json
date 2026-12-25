@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "collector:once": "node tools/collector/cli.mjs once",
+    "collector:run": "node tools/collector/cli.mjs run",
+    "collector:status": "node tools/collector/cli.mjs status",
+    "collector:export": "node tools/collector/cli.mjs export"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

@@ -4,7 +4,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | CSV scanner, Binance Spot candles, MT5 CSV exporter, freshness, quality checks, browser refresh and local saved datasets implemented | Add server-side collection and shared persistent candles |
+| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, quality checks, browser refresh, local datasets and SQLite collector implemented | Connect a persistent host and shared data delivery to the live website |
 | 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison and BOS/CHoCH detection implemented | Add more chart patterns and validated setup rules |
 | 3 News and calendar | Workspace-saved event list, timezone-aware CSV import and high-impact time window linked to decision preview | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Rule-based five-review preview, EMA explanations, symbol-level paper risk check and saved decision journal implemented | Add independent live inputs and validated risk checks |
@@ -29,6 +29,8 @@ When the saved account currency is USDT, supported Binance crypto marks can be r
 Candle quality reports invalid values, duplicate timestamps, ordering and unusually large intervals. Paper stop orders trigger on a later closed candle and fill at its close. Backtest metrics include profit factor, expectancy and average loss based on simulated net trade P&L.
 
 Saved datasets are kept in the current browser’s IndexedDB, grouped by workspace user. They do not sync across devices. The System Overview summarizes loaded symbols, paper positions, pending orders, saved decisions and upcoming high-impact calendar events. A saved high-impact event within 30 minutes overrides a clear news preview.
+
+The standalone SQLite collector supports one-shot and scheduled collection on a persistent computer or server. See `tools/collector/README.md` for commands and CSV export. It is not an automatically running Vercel service.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 
