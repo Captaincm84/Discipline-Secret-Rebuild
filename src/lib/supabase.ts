@@ -33,6 +33,8 @@ async function authRequest<T>(path: string, body?: unknown, token?: string): Pro
   return result as T;
 }
 
+let refreshing: { token: string; promise: Promise<SupabaseSession> } | null = null;
+
 export const supabaseAuth = {
   readSession,
   storeSession,
@@ -83,8 +85,19 @@ export const supabaseAuth = {
     storeSession(null);
   },
   async refresh(session: SupabaseSession) {
-    const renewed = await authRequest<SupabaseSession>("/token?grant_type=refresh_token", { refresh_token: session.refresh_token });
-    storeSession(renewed); return renewed;
+    const current = readSession();
+    if (!current || current.user.id !== session.user.id) throw new Error("Your sign-in changed. Please retry.");
+    if (current.refresh_token !== session.refresh_token) return current;
+    if (refreshing?.token === session.refresh_token) return refreshing.promise;
+    const promise = authRequest<SupabaseSession>("/token?grant_type=refresh_token", { refresh_token: session.refresh_token }).then((renewed) => {
+      const latest = readSession();
+      if (!latest || latest.refresh_token !== session.refresh_token || latest.user.id !== session.user.id) throw new Error("Your sign-in changed. Please retry.");
+      storeSession(renewed);
+      return renewed;
+    });
+    refreshing = { token: session.refresh_token, promise };
+    try { return await promise; }
+    finally { if (refreshing?.promise === promise) refreshing = null; }
   },
 };
 

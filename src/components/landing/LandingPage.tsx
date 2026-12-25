@@ -1,0 +1,49 @@
+import { BrandLogo } from "@/components/BrandLogo";
+import { useState } from "react";
+import { ProductPreview } from "./ProductPreview";
+import { useHorizontalSwipe } from "@/lib/tab-swipe";
+import { Activity, ArrowRight, BarChart3, BookOpen, BrainCircuit, CheckCircle2, ChevronLeft, ChevronRight, Crosshair, ShieldCheck, NotebookPen, ChartNoAxesCombined, CandlestickChart, Newspaper, ListTodo, Link2, BookOpenText } from "lucide-react";
+
+const features=[
+ {icon:NotebookPen,title:"Manual Journal",body:"Log entries, exit prices, results and trading decisions in one organized journal."},
+ {icon:Link2,title:"Automatic MT5 Journal",body:"Sync closed MT5 trades read-only through the broker connector."},
+ {icon:ChartNoAxesCombined,title:"Performance Analytics",body:"Review win rate, P&L, sessions, visual charts and trade breakdowns."},
+ {icon:BrainCircuit,title:"AI Analysis",body:"Review positive habits, mistakes and focused improvement steps with Elite."},
+ {icon:CandlestickChart,title:"Charts",body:"Follow market charts in the dashboard without leaving your workspace."},
+ {icon:Newspaper,title:"News & Economic Calendar",body:"Browse market headlines, top stories and economic releases."},
+ {icon:ListTodo,title:"To-Do List Tracker",body:"Plan tasks, set reminders, track habits and daily water intake."},
+ {icon:BookOpenText,title:"Learning Resources",body:"Explore the E-Book Store and tutorial library."},
+];
+const slides=[
+ {position:"100% 0%",title:"Plan before you act",body:"A written plan brings structure to each trading session."},
+ {position:"0% 100%",title:"Pause. Review. Refocus.",body:"Notice repeated entries and make deliberate decisions."},
+ {position:"100% 100%",title:"Learn from your own record",body:"Turn a journal of decisions into focused improvement steps."},
+];
+const image="/landing-trading.png";
+const heroNames=["Focused trader","Journal preview","Dashboard preview"];
+function SlideArrows({previous,next,label}:{previous:()=>void;next:()=>void;label:string}){
+ return <><button onClick={previous} aria-label={`Previous ${label}`} className="hero-arrow left-2"><ChevronLeft className="size-5"/></button><button onClick={next} aria-label={`Next ${label}`} className="hero-arrow right-2"><ChevronRight className="size-5"/></button></>;
+}
+export function LandingPage({signedIn,onPrimary,onSignIn}:{signedIn:boolean;onPrimary:()=>void;onSignIn:()=>void}){
+ const [slide,setSlide]=useState(0);
+ const [hero,setHero]=useState(0);
+ const current=slides[slide];
+ const action=signedIn?"Open Dashboard":"Get Started";
+ const moveHero=(direction:number)=>setHero(value=>(value+direction+heroNames.length)%heroNames.length);
+ const moveRoutine=(direction:number)=>setSlide(value=>(value+direction+slides.length)%slides.length);
+ const heroSwipe=useHorizontalSwipe(moveHero);
+ const routineSwipe=useHorizontalSwipe(moveRoutine);
+ return <div className="min-h-screen bg-background text-foreground">
+  <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur"><nav className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-2 sm:px-8"><a href="#top" className="flex items-center gap-2 font-bold text-lg"><BrandLogo className="landing-brand"/></a><div className="ml-auto flex items-center gap-2 sm:gap-5 text-xs sm:text-sm"><a href="#how-it-helps" className="text-muted-foreground hover:text-foreground">How it helps</a><a href="#features" className="text-muted-foreground hover:text-foreground">Features</a>{!signedIn && <><button onClick={onSignIn} className="font-medium hover:text-info">Sign in</button><button onClick={onPrimary} className="rounded-md bg-primary px-3 py-2 font-semibold text-primary-foreground">Sign up</button></>}</div></nav></header>
+  <main id="top" style={{backgroundImage:"radial-gradient(ellipse at 85% 8%, #3D59E812, transparent 42%), linear-gradient(155deg, #131317, #171821 60%, #131317)"}}>
+   <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 pb-16 pt-12 sm:px-8 lg:grid-cols-[0.85fr_1.15fr] lg:pb-24 lg:pt-20">
+    <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left"><p className="mb-5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-info"><Activity className="size-4"/> Process over outcome</p><h1 className="text-4xl font-bold leading-[1.12] tracking-tight sm:text-6xl">Trade with <span className="text-info">discipline.</span><br/>Grow with clarity.</h1><p className="mt-6 max-w-lg text-base leading-7 text-muted-foreground sm:text-lg">A trading journal and discipline dashboard built to help you review your decisions, develop better habits and approach every session with intention.</p><button onClick={onPrimary} className="mt-8 inline-flex items-center gap-3 rounded-md bg-primary px-6 py-3.5 text-base font-semibold text-primary-foreground hover:brightness-110">{signedIn?"Open Dashboard":"Start Your Journal"}<ArrowRight className="size-5"/></button><p className="mt-4 text-xs text-muted-foreground">Your process. Your journal. Your progress.</p></div>
+    <div className="relative rounded-2xl border border-border bg-card p-2 shadow-2xl"><div {...heroSwipe} className="hero-slide relative overflow-hidden rounded-xl"><div key={hero} className="hero-slide-content">{hero===0?<div role="img" aria-label="Focused trader reviewing a trading dashboard" className="hero-photo aspect-[4/3] bg-black sm:aspect-[16/10]" style={{backgroundImage:"url(/landing-hero.jpg)",backgroundSize:"cover",backgroundPosition:"center",backgroundRepeat:"no-repeat"}}/>:<ProductPreview journal={hero===1}/>}</div><SlideArrows previous={()=>moveHero(-1)} next={()=>moveHero(1)} label="hero preview"/></div><div className="hero-preview-tabs flex items-center justify-center gap-2 px-2 py-3">{heroNames.map((name,i)=><button key={name} onClick={()=>setHero(i)} aria-label={name} aria-current={hero===i} className={`rounded-md px-2.5 py-1.5 text-[10px] sm:text-xs ${hero===i?"bg-primary text-primary-foreground":"text-muted-foreground hover:bg-surface-alt"}`}>{name}</button>)}</div></div>
+   </section>
+   <section id="how-it-helps" className="border-y border-border bg-card/30 py-16"><div className="mx-auto max-w-7xl px-5 sm:px-8"><h2 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl lg:text-left">A better process starts with awareness.</h2><div className="mt-9 grid gap-6 md:grid-cols-3">{[{icon:ShieldCheck,title:"Develop discipline",text:"Make your rules visible, track your decisions, and review where your process needs work."},{icon:Crosshair,title:"Build confidence",text:"Replace guesswork about your own behaviour with a clear record of what happened."},{icon:CheckCircle2,title:"Create better habits",text:"Build repeatable routines with daily tasks, reminders and reflective journaling."}].map(({icon:Icon,title,text})=><article key={title} className="border-l-2 border-primary pl-5"><Icon className="mb-4 size-7 text-info"/><h3 className="text-lg font-semibold">{title}</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">{text}</p></article>)}</div></div></section>
+   <section id="features" className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:py-20"><h2 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl lg:text-left">Tools for a more intentional trader</h2><div className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">{features.map(({icon:Icon,title,body})=><article key={title} className="rounded-xl border border-border bg-card p-3 text-center sm:p-5 lg:text-left"><span className="mb-4 inline-flex rounded-lg bg-primary/15 p-3 text-info"><Icon className="size-6"/></span><h3 className="font-semibold">{title}</h3><p className="mt-2 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">{body}</p></article>)}</div></section>
+   <section className="mx-auto max-w-7xl px-5 pb-20 sm:px-8"><div className="grid overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-2"><div {...routineSwipe} className="hero-slide relative overflow-hidden"><div key={slide} role="img" aria-label={current.title} className="hero-slide-content aspect-[2/1] bg-cover" style={{backgroundImage:`url(${image})`,backgroundSize:"200% 200%",backgroundPosition:current.position}}/><SlideArrows previous={()=>moveRoutine(-1)} next={()=>moveRoutine(1)} label="routine slide"/></div><div className="flex flex-col justify-center p-7 text-center sm:p-12 lg:text-left"><h2 className="text-sm font-semibold uppercase tracking-widest text-info">Build a routine</h2><h3 className="mt-4 text-3xl font-semibold">{current.title}</h3><p className="mt-3 leading-7 text-muted-foreground">{current.body}</p><div className="mt-7 flex items-center justify-center gap-3 lg:justify-start">{slides.map((s,i)=><button key={s.title} aria-label={`Slide ${i+1}`} aria-current={i===slide} onClick={()=>setSlide(i)} className={`h-2 w-7 rounded-full ${i===slide?"bg-info":"bg-border"}`}/>)}</div></div></div></section>
+   <section className="border-y border-primary/30 bg-primary/5 px-5 py-16 text-center"><BookOpen className="mx-auto size-8 text-info"/><h2 className="mt-4 text-3xl font-semibold sm:text-4xl">Make your next session intentional.</h2><p className="mx-auto mt-3 max-w-lg text-muted-foreground">Start recording, reviewing and improving your trading process.</p><button onClick={onPrimary} className="mt-7 inline-flex items-center gap-2 rounded-md bg-primary px-6 py-3 font-semibold text-primary-foreground hover:brightness-110">{action}<ArrowRight className="size-5"/></button></section>
+  </main><footer className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-5 py-8 text-center text-xs text-muted-foreground sm:justify-between sm:px-8"><span>Discipline Secrets</span><span>Educational journaling tools. No profit guarantees.</span></footer>
+ </div>;
+}

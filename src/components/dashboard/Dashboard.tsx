@@ -1,3 +1,6 @@
+import { DailyProgress } from "@/components/todo/DailyProgress";
+import { useAccountWorkspace } from "@/lib/account-workspace";
+import { BrandLogo } from "@/components/BrandLogo";
 import { useEffect, useState, type ReactNode } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Pie, PieChart, Cell } from "recharts";
 import {
@@ -7,20 +10,22 @@ import {
   Activity, ChevronRight, CheckCircle2, Circle, Check, Menu, X, Landmark, Building2, Rocket, ShieldCheck, LogIn, LogOut, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { news, notifications, ranges, type Range, type Priority } from "./data";
+import { ranges, type Range, type Priority } from "./data";
 import { useAccess, type MembershipPlan } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
 import { isSupabaseConfigured, supabaseAuth } from "@/lib/supabase";
-import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, readTodoTasks } from "@/lib/journal-store";
+import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, localDateKey, readTodoTasks, sampleClearedForUser, readJournalStore, isJournalTradeEntered } from "@/lib/journal-store";
 import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
+import { tradingBehaviour } from "@/lib/trading-behaviour";
+import { LatestNews } from "@/components/news/News";
 
 const navMain: [string, LucideIcon][] = [
-  ["Home", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
-  ["TradingView Charts", CandlestickChart], ["News", Newspaper], ["To-Do List", ListTodo],
+  ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
+  ["Charts", CandlestickChart], ["News", Newspaper], ["To-Do List", ListTodo],
 ];
 const navMore: [string, LucideIcon][] = [
-  ["Membership", Users], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
-  ["Settings", Settings], ["Help & Support", HelpCircle], ["Admin Panel", ShieldCheck],
+  ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
+  ["Settings", Settings], ["Help & Support", HelpCircle], ["Admin Dashboard", ShieldCheck],
 ];
 
 const fmt = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(2);
@@ -29,11 +34,11 @@ function Card({ className, children }: { className?: string; children: React.Rea
   return <section className={cn("min-w-0 rounded-lg border border-border bg-card p-4", className)}>{children}</section>;
 }
 
-function Sidebar({ active, onSelect, open, onClose }: { active: string; onSelect: (s: string) => void; open: boolean; onClose: () => void }) {
+function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }: { active: string; onSelect: (s: string) => void; open: boolean; onClose: () => void; isAdmin: boolean; plan: MembershipPlan; accessReady: boolean }) {
   const item = ([label, Icon]: [string, LucideIcon]) => (
     <button key={label} onClick={() => { onSelect(label); onClose(); }} aria-current={active === label ? "page" : undefined}
       className={cn("flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-        active === label ? "bg-primary text-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent")}>
+        active === label ? "bg-primary text-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent", label === "Membership" && "border border-warning")}>
       <Icon className="size-5 shrink-0" strokeWidth={1.75} />{label}
     </button>
   );
@@ -43,23 +48,20 @@ function Sidebar({ active, onSelect, open, onClose }: { active: string; onSelect
       <aside className={cn("fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-sidebar-border bg-sidebar p-3 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
         open ? "translate-x-0" : "-translate-x-full")}>
         <div className="mb-4 flex items-center justify-between px-2 py-2">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="size-8 text-primary" strokeWidth={2.5} />
-            <span className="text-lg font-bold leading-5 text-foreground">Discipline<br />Secrets</span>
-          </div>
+          <BrandLogo className="sidebar-brand"/>
           <button className="lg:hidden" onClick={onClose} aria-label="Close menu"><X className="size-5" /></button>
         </div>
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto"><button onClick={()=>{window.dispatchEvent(new Event("discipline-public-home"));onClose();}} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent"><ArrowLeftRight className="size-5"/>Home</button>
           {navMain.map(item)}
           <div className="my-2 border-t border-sidebar-border" />
-          {navMore.map(item)}
+          {navMore.filter(([label]) => label !== "Admin Dashboard" || isAdmin).map(item)}
         </nav>
-        <button className="mt-3 flex items-center gap-3 rounded-lg border border-border bg-card p-3 text-left hover:bg-surface-alt">
+        {accessReady && plan !== "Elite" && <button onClick={()=>{onSelect("Membership");onClose();}} className="mt-3 flex items-center gap-3 rounded-lg border border-warning bg-card p-3 text-left hover:bg-surface-alt">
           <Crown className="size-6 text-warning" />
-          <span className="flex-1"><span className="block text-sm font-semibold text-warning">Go Premium</span>
+          <span className="flex-1"><span className="block text-sm font-semibold text-info">Go Premium</span>
             <span className="text-xs text-muted-foreground">Unlock advanced features</span></span>
           <ArrowRight className="size-4" />
-        </button>
+        </button>}
       </aside>
     </>
   );
@@ -84,27 +86,58 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Home" | "Journal" | "Analytics" | "TradingView Charts" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Panel";
+type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
-  const [active, setActive] = useState("Home");
+  const [active, setActive] = useState<string>("Dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [range, setRange] = useState<Range>("30");
   const [rangeOpen, setRangeOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [unread, setUnread] = useState(notifications.length);
-  const [tasks, setTasks] = useState<HomeTask[]>(() => readTodoTasks<HomeTask>());
+  const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
+  const workspace = useAccountWorkspace();
+  const tasks = (workspace.data.tasks || []) as HomeTask[];
   const [journalVersion, setJournalVersion] = useState(0);
   const [lockedPage, setLockedPage] = useState<DashboardPage | null>(null);
-  const { plan, role, isAdmin, setPlan, setRole, isPreview } = useAccess();
+  const { plan, role, isAdmin, setPlan, setRole, isPreview, isAccessReady } = useAccess();
   const [profileOpen, setProfileOpen] = useState(false);
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest("[data-dashboard-popup]")) return;
+      setProfileOpen(false); setNotifOpen(false); setRangeOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setProfileOpen(false); setNotifOpen(false); setRangeOpen(false); }
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", escape); };
+  }, []);
+  const [signedIn, setSignedIn] = useState(() => !!supabaseAuth.readSession());
+  useEffect(() => { const update = () => setSignedIn(!!supabaseAuth.readSession()); window.addEventListener("discipline-auth-changed", update); window.addEventListener("storage", update); return () => { window.removeEventListener("discipline-auth-changed", update); window.removeEventListener("storage", update); }; }, []);
+  useEffect(() => { if (active === "Admin Dashboard" && !isAdmin) setActive("Dashboard"); }, [active, isAdmin]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
   const journalReport = useJournalReport();
+  const sampleDays=Object.entries(readJournalStore().days).filter(([,d])=>d.isSample);
+  const samplePending=!sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local");
+  const notices:{id:string;title:string;sub:string;ago:string;tone:string}[]=[];
+  if(samplePending)notices.push({id:"sample",title:"Sample journal",sub:"Example trades are excluded from real analytics. They stay until you clear them.",ago:"Sample",tone:"text-warning"});
+  const noticeBehaviour=tradingBehaviour(journalReport.entries,journalReport.source);
+  const sampleBehaviour=samplePending?tradingBehaviour(sampleDays.flatMap(([date,d])=>d.rows.filter(isJournalTradeEntered).map(trade=>({date,trade}))),"manual"):{sessions:[],quick:new Set<number>()};
+  for(const [scope,groups] of [["account",noticeBehaviour.sessions],["sample",sampleBehaviour.sessions]] as const){
+    for(const g of groups){
+      const base=scope+":"+g.day+":"+g.session;
+      notices.push({id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at 3)${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-warning"});
+      if(g.losses>=3)notices.push({id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-loss"});
+    }
+  }
+  const unread=notices.filter(n=>!readNotices.has(n.id)).length;
+
 
   useEffect(() => {
-    const refresh = () => { setJournalVersion((n) => n + 1); setTasks(readTodoTasks<HomeTask>()); };
-    const goHome = () => setActive("Home");
+    const refresh = () => { setJournalVersion((n) => n + 1);  };
+    const goHome = () => setActive("Dashboard");
     window.addEventListener(JOURNAL_CHANGED_EVENT, refresh);
     window.addEventListener(TODO_CHANGED_EVENT, refresh);
     window.addEventListener("storage", refresh);
@@ -128,6 +161,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const grossProfit = winners.reduce((sum,row)=>sum+(Number(row.profit)||0),0);
   const grossLoss = losers.reduce((sum,row)=>sum+Math.abs(Number(row.profit)||0),0);
   const initialBalance = journalReport.initialBalance;
+  const balanceCurrency=journalReport.source==="mt5"?(journalReport.currency||"USD"):"USD";
   const currentBalance = journalReport.source === "mt5" ? journalReport.currentBalance : initialBalance === null ? null : initialBalance + journalPnl;
   const formatAccountBalance = (value: number | null) => value === null ? "—" : value.toLocaleString("en-US", {minimumFractionDigits:2,maximumFractionDigits:2});
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : null;
@@ -141,7 +175,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     if (date < rangeStart || date > todayKey) return [];
     return [{d:new Date(`${date}T12:00:00`).toLocaleDateString("en-IN",{day:"numeric",month:"short"}),v:runningBalance}];
   });
-  const recentJournalTrades = [...allJournalRows].reverse().slice(-5).reverse().map((row,index) => ({ id:index+1,date:`${row.date} · ${row.time || ""}`,symbol:row.symbol || "—",type:row.side,entry:row.entry || "—",exit:row.exit || "—",qty:row.qty || "—",pnl:Number(row.profit)||0,reason:row.reason || row.exit || "—" }));  const shownTasks = tasks.filter((task) => task.date === todayKey);
+  const recentJournalTrades = [...allJournalRows].reverse().slice(0, 5).map((row,index) => ({ id:index+1,date:`${row.date} · ${row.time || ""}`,symbol:row.symbol || "—",type:row.side,entry:row.entry || "—",exit:row.exitPrice || row.exit || "—",qty:row.qty || "—",pnl:Number(row.profit)||0,reason:row.reason || row.exit || "—" }));  const plannerDate = localDateKey();
+  const shownTasks = tasks.filter((task) => task.date === plannerDate);
   const bestTrade = allJournalRows.length ? allJournalRows.reduce((best, row) => row.profit > best.profit ? row : best) : null;
   const worstTrade = allJournalRows.length ? allJournalRows.reduce((worst, row) => row.profit < worst.profit ? row : worst) : null;
   const done = shownTasks.filter((task) => task.done).length;
@@ -149,7 +184,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   void journalVersion;
 
   const selectPage = (page: string) => {
-    if (!isAdmin && page === "Admin Panel") { setLockedPage("Admin Panel"); return; }
+    if (!isAdmin && page === "Admin Dashboard") { setLockedPage("Admin Dashboard"); return; }
     if (!isAdmin && page === "Tutorials" && plan !== "Elite") { setLockedPage("Tutorials"); return; }
     setActive(page);
   };
@@ -162,16 +197,16 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
-      <Sidebar active={active} onSelect={selectPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <Sidebar accessReady={isAccessReady} plan={plan} isAdmin={isAdmin} active={active} onSelect={selectPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
       <div className="min-w-0 flex-1">
-        <header className={`sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
-          <div className="flex items-center gap-2">
+        <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
+          <div className="header-leading flex items-center gap-2">
             {isPreview && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
-            <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>
+            <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>{(active === "Dashboard" || active === "Analytics") && journalReport.source === "mt5" && <div className="min-w-0 text-xs"><select aria-label="MT5 account" value={journalReport.selectedAccountId} onChange={e=>journalReport.selectMt5Account(e.target.value)} className="max-w-[155px] truncate rounded-md border border-border bg-card px-2 py-1.5 sm:max-w-[230px]"><option value="">Auto (latest synced)</option>{journalReport.mt5Accounts.map(a=><option value={a.id} key={a.id}>{a.mt5_login} · {a.mt5_server}</option>)}</select></div>}
           </div>
-          <div className="flex items-center gap-2">
-            {active === "Home" && <div className="relative">
-              <button onClick={() => { setRangeOpen(!rangeOpen); setNotifOpen(false); }}
+          <div className="header-actions flex items-center gap-2"><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{plan}</span>
+            {active === "Dashboard" && <div className="header-range relative" data-dashboard-popup>
+              <button onClick={() => { setRangeOpen(!rangeOpen); setNotifOpen(false); setProfileOpen(false); }}
                 className="flex items-center gap-2 rounded-md border border-input bg-card px-3 py-2 text-sm whitespace-nowrap hover:bg-surface-alt">
                 <Calendar className="size-4" />{ranges.find((r) => r.value === range)!.label}<ChevronDown className="size-4" />
               </button>
@@ -186,48 +221,48 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                 </div>
               )}
             </div>}
-            <div className="relative">
-              <button aria-label="Notifications" onClick={() => { setNotifOpen(!notifOpen); setRangeOpen(false); }}
+            <div className="relative" data-dashboard-popup>
+              <button aria-label="Notifications" onClick={() => { setNotifOpen(!notifOpen); setRangeOpen(false); setProfileOpen(false); }}
                 className="relative rounded-full p-2 hover:bg-card">
                 <Bell className="size-5" />
                 {unread > 0 && <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-loss text-[10px] font-semibold">{unread}</span>}
               </button>
               {notifOpen && (
-                <div className="absolute right-0 mt-1 w-72 rounded-md border border-border bg-popover shadow-lg">
+                <div className="absolute right-0 mt-1 w-[min(340px,85vw)] max-h-[65vh] overflow-y-auto rounded-md border border-border bg-popover shadow-lg">
                   <div className="flex items-center justify-between border-b border-border px-3 py-2">
                     <span className="text-sm font-semibold">Notifications</span>
-                    <button className="text-xs text-primary hover:underline" onClick={() => setUnread(0)}>Mark all as read</button>
+                    <button className="text-xs text-primary hover:underline" onClick={() => setReadNotices(new Set(notices.map(n=>n.id)))}>Mark all as read</button>
                   </div>
-                  {notifications.map((n, i) => (
+                  {!notices.length&&<p className="p-3 text-xs text-muted-foreground">No notifications.</p>}{notices.map(n => (
                     <div key={n.id} className="flex gap-2 border-b border-border px-3 py-2 last:border-0">
-                      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", i < unread ? "bg-primary" : "bg-transparent")} />
-                      <div className="min-w-0 flex-1"><p className="text-sm font-medium">{n.title}</p><p className="text-xs text-muted-foreground">{n.sub}</p></div>
+                      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", !readNotices.has(n.id) ? "bg-primary" : "bg-transparent")} />
+                      <div className="min-w-0 flex-1"><p className={cn("text-sm font-medium",n.tone)}>{n.title}</p><p className="text-xs text-muted-foreground">{n.sub}</p></div>
                       <span className="text-xs text-muted-foreground">{n.ago}</span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
-            <div className="relative">
-              <button aria-label="Profile" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)} className="rounded-full bg-card p-2 hover:bg-surface-alt"><User className="size-5" /></button>
+            <div className="relative" data-dashboard-popup>
+              <button aria-label="Profile" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => { setProfileOpen(open => !open); setNotifOpen(false); setRangeOpen(false); }} className="rounded-full bg-card p-2 hover:bg-surface-alt"><User className="size-5" /></button>
               {profileOpen && <div role="menu" className="absolute right-0 mt-2 w-44 rounded-lg border border-border bg-popover p-1.5 shadow-xl">
-                <button role="menuitem" onClick={() => { setProfileOpen(false); if (isPreview) { setAuthMessage(""); setAuthModalOpen(true); } else window.dispatchEvent(new CustomEvent("discipline-open-auth", { detail: { mode: "signin" } })); }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt"><LogIn className="size-4 text-info"/>Sign in</button>
-                <button role="menuitem" onClick={async () => { setProfileOpen(false); if (!isSupabaseConfigured) { setAuthMessage("Supabase keys are required before Google login can start."); setAuthModalOpen(true); return; } try { await supabaseAuth.signInWithGoogle(); } catch (error) { setAuthMessage(error instanceof Error ? error.message : "Google login failed."); setAuthModalOpen(true); } }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt"><span className="w-4 text-center font-bold">G</span>Login</button>
-                <button role="menuitem" disabled={!supabaseAuth.readSession()} onClick={async () => { setProfileOpen(false); await supabaseAuth.signOut().catch(() => undefined); window.dispatchEvent(new Event("discipline-auth-changed")); }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"><LogOut className="size-4"/>Logout</button>
+                {!signedIn && <button role="menuitem" disabled={signedIn} onClick={() => { if (signedIn) return; setProfileOpen(false); if (isPreview) { setAuthMessage(""); setAuthModalOpen(true); } else window.dispatchEvent(new CustomEvent("discipline-open-auth", { detail: { mode: "signup" } })); }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"><LogIn className="size-4 text-info"/>Sign up</button>}
+                <button role="menuitem" disabled={signedIn} onClick={async () => { if (signedIn) return; setProfileOpen(false); if (!isSupabaseConfigured) { setAuthMessage("Supabase keys are required before Google login can start."); setAuthModalOpen(true); return; } try { await supabaseAuth.signInWithGoogle(); } catch (error) { setAuthMessage(error instanceof Error ? error.message : "Google login failed."); setAuthModalOpen(true); } }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"><span className="w-4 text-center font-bold">G</span>Login</button>
+                <button role="menuitem" disabled={!signedIn} onClick={async () => { setProfileOpen(false); await supabaseAuth.signOut().catch(() => undefined); window.dispatchEvent(new Event("discipline-auth-changed")); }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"><LogOut className="size-4"/>Logout</button>
               </div>}
             </div>
           </div>
         </header>
 
-        {active === "Home" ? (
+        {active === "Dashboard" ? (
         <main className={`space-y-4 ${pageGutter}`}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
-            <Kpi icon={Coins} label="Initial Balance (USD)" value={formatAccountBalance(initialBalance)} />
-            <Kpi icon={Wallet} label="Current Balance (USD)" value={formatAccountBalance(currentBalance)} />
-            <Kpi icon={TrendingDown} label="P&L (Today)" value={dailyRows.length ? fmt(todayPnl) : "—"} tone={todayPnl < 0 ? "loss" : todayPnl > 0 ? "profit" : undefined} />
+            <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
+            <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />
             <Kpi icon={BarChart} label="P&L (Overall)" value={journalRows.length ? fmt(journalPnl) : "—"} tone={journalPnl < 0 ? "loss" : journalPnl > 0 ? "profit" : undefined} />
             <Kpi icon={ArrowLeftRight} label="Trades (Today)" value={String(dailyRows.length)} />
             <Kpi icon={Layers} label="Total Trades" value={String(journalRows.length)} />
+            <Kpi icon={TrendingUp} label="Profit in %" value={initialBalance && initialBalance > 0 ? `${(journalPnl / initialBalance * 100).toFixed(2)}%` : "—"} tone={journalPnl < 0 ? "loss" : "profit"} />
             <Kpi icon={Sigma} label="Profit Factor" value={profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞"} />
             <Kpi icon={Trophy} label="Win Rate" value={journalRows.length ? `${(winners.length / journalRows.length * 100).toFixed(1)}%` : "—"} tone={journalRows.length ? "profit" : undefined} />
           </div>
@@ -256,7 +291,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </Card>
 
             <Card>
-              <h2 className="text-base font-semibold">Trade Performance</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">Trade Performance</h2><span className="trading-days-badge">Trading Days: {new Set(allJournalRows.map(row=>row.date)).size}</span></div>
               <div className="mt-2 grid grid-cols-1 items-center gap-4 sm:grid-cols-[auto_1fr]">
                 <div className="relative mx-auto size-36">
                   <ResponsiveContainer width="100%" height="100%">
@@ -302,7 +337,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <div className="hidden overflow-x-auto p-4 pt-2 md:block">
               <table className="w-full min-w-[760px] text-sm">
                 <thead><tr className="border-b border-border text-xs text-muted-foreground">
-                  {["#", "Date & Time", "Symbol", "Type", "Entry", "Exit", "Qty", "P&L", "Reason"].map((h, i) => (
+                  {["#", "Date & Time", "Symbol", "Type", "Entry Price", "Exit Price", "Qty", "P&L", "Reason"].map((h, i) => (
                     <th key={h} className={cn("py-2 font-medium", i >= 4 && i <= 7 ? "text-right" : "text-left", i === 8 && "pl-6")}>{h}</th>))}
                 </tr></thead>
                 <tbody>{recentJournalTrades.map((t) => (
@@ -330,36 +365,28 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
+            <Card className="dashboard-preview-card">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2"><h2 className="flex items-center gap-2 text-base font-semibold"><Newspaper className="size-5 text-info" />Latest News</h2><span className="rounded-full border border-info/30 bg-info/10 px-2 py-0.5 text-[10px] font-medium text-info">Sample data</span></div>
+                <div className="flex items-center gap-2"><h2 className="flex items-center gap-2 text-base font-semibold"><Newspaper className="size-5 text-info" />Latest News</h2></div>
                 <button onClick={() => setActive("News")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
               </div>
-              <ul className="mt-2 divide-y divide-border">
-                {news.map((n) => { const I = newsIcon[n.kind]; return (
-                  <li key={n.title} className="flex items-center gap-3 py-2.5">
-                    <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-surface-alt"><I className="size-6 text-info" strokeWidth={1.75} /></span>
-                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{n.title}</p><p className="truncate text-xs text-muted-foreground">{n.sub}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{n.kind === "fed" ? "Central Banks" : n.kind === "rally" ? "Equities" : "Markets"} · Sample data</p></div>
-                    <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">{n.ago}<span className="size-2 rounded-full bg-primary" /></span>
-                  </li>); })}
-              </ul>
+              <LatestNews />
             </Card>
 
-            <Card>
+            <Card className="dashboard-preview-card">
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-base font-semibold"><CheckCircle2 className="size-5 text-profit" />My Tasks</h2>
                 <button onClick={() => setActive("To-Do List")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
               </div>
-              <p className="mt-2 text-sm font-medium">{shownTasks.length ? `${done} of ${shownTasks.length} completed` : "No tasks yet"}</p>
-              <div className="mt-2 flex items-center gap-3">
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-alt"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} /></div>
-                <span className="text-sm font-semibold">{pct}%</span>
+              <div className="mt-3">
+                <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={10} exercise={workspace.data.exercise?.[plannerDate] || 0}/>
               </div>
+              <p className="mt-3 text-xs text-muted-foreground">{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
               <ul className="mt-2">
                 {shownTasks.slice(0, 3).map((t) => (
                   <li key={t.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 hover:bg-surface-alt/40">
                     <button role="checkbox" aria-checked={t.done} aria-label={t.title}
-                      onClick={() => setTasks((ts) => { const next = ts.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)); try { localStorage.setItem("discipline-secrets.todo-tasks.v1", JSON.stringify(next)); window.dispatchEvent(new Event(TODO_CHANGED_EVENT)); } catch { /* Current page state remains responsive if storage is unavailable. */ } return next; })}>
+                      onClick={() => workspace.update({ tasks: tasks.map(x => x.id === t.id ? { ...x, done: !x.done } : x) })}>
                       {t.done ? <CheckCircle2 className="size-5 text-profit" /> : <Circle className="size-5 text-muted-foreground" />}
                     </button>
                     <span className={cn("min-w-0 flex-1 truncate text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
@@ -370,18 +397,18 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </Card>
           </div>
         </main>
-        ) : active !== "Home" ? (
-          <main className={`space-y-4 ${pageGutter}`}>{renderPage(active as DashboardPage, setActive)}</main>
+        ) : active !== "Dashboard" ? (
+          <main className={`space-y-4 ${pageGutter}`}>{active === "Admin Dashboard" && !isAdmin ? null : renderPage(active as DashboardPage, (page) => selectPage(page))}</main>
         ) : (
           <div className="flex h-[60vh] flex-col items-center justify-center gap-2 p-6 text-center">
             <p className="text-lg font-semibold">{active}</p>
             <p className="text-sm text-muted-foreground">This section is coming soon.</p>
-            <button onClick={() => setActive("Home")} className="mt-2 rounded-md bg-[#1E5BF0] px-4 py-2 text-sm font-bold text-white hover:bg-[#194ed0]">Back to Home</button>
+            <button onClick={() => setActive("Dashboard")} className="mt-2 rounded-md bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:brightness-110">Back to Dashboard</button>
           </div>
         )}
       </div>
-      {authModalOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4"><section role="dialog" aria-modal="true" aria-labelledby="profile-login-title" className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="profile-login-title" className="text-lg font-semibold">Sign in</h2><button aria-label="Close sign in" onClick={()=>setAuthModalOpen(false)} className="rounded p-1 text-muted-foreground hover:bg-surface-alt"><X className="size-4"/></button></div><p className="mt-1 text-xs text-muted-foreground">Sign in with Google or email and password.</p><button type="button" disabled className="mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-border px-3 py-2.5 text-sm font-medium opacity-50"><b>G</b>Continue with Google</button><div className="my-3 flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground"><span className="h-px flex-1 bg-border"/>or email<span className="h-px flex-1 bg-border"/></div><form onSubmit={(event)=>{event.preventDefault();setAuthMessage("Connect Supabase Project URL and public anon key to enable sign in.");}} className="space-y-3"><label className="block space-y-1.5 text-xs font-medium">Email<input type="email" defaultValue="trader@example.com" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><label className="block space-y-1.5 text-xs font-medium">Password<input type="password" defaultValue="ExamplePass123!" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><button className="w-full rounded-md bg-[#1E5BF0] px-3 py-2.5 text-sm font-semibold text-white">Sign in with email</button></form><p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">Supabase is not connected. These are example values only; authentication is unavailable until project keys are configured.</p>{authMessage&&<p role="status" className="mt-2 text-xs text-info">{authMessage}</p>}</section></div>}
-      {lockedPage && <LockedFeature title={lockedPage === "Admin Panel" ? "Admin access required" : `${lockedPage} is an Elite feature`} description={lockedPage === "Admin Panel" ? "Switch to Admin in the preview access menu to view administrative tools." : "This section is included with the Elite preview plan. Choose a plan to review membership details."} onClose={() => setLockedPage(null)} onUpgrade={() => { setLockedPage(null); setActive("Membership"); }} />}
+      {authModalOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4"><section role="dialog" aria-modal="true" aria-labelledby="profile-login-title" className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="profile-login-title" className="text-lg font-semibold">Sign in</h2><button aria-label="Close sign in" onClick={()=>setAuthModalOpen(false)} className="rounded p-1 text-muted-foreground hover:bg-surface-alt"><X className="size-4"/></button></div><p className="mt-1 text-xs text-muted-foreground">Sign in with Google or email and password.</p><button type="button" disabled className="mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-border px-3 py-2.5 text-sm font-medium opacity-50"><b>G</b>Continue with Google</button><div className="my-3 flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground"><span className="h-px flex-1 bg-border"/>or email<span className="h-px flex-1 bg-border"/></div><form onSubmit={(event)=>{event.preventDefault();setAuthMessage("Connect Supabase Project URL and public anon key to enable sign in.");}} className="space-y-3"><label className="block space-y-1.5 text-xs font-medium">Email<input type="email" defaultValue="trader@example.com" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><label className="block space-y-1.5 text-xs font-medium">Password<input type="password" defaultValue="ExamplePass123!" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><button className="w-full rounded-md bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">Sign in with email</button></form><p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">Supabase is not connected. These are example values only; authentication is unavailable until project keys are configured.</p>{authMessage&&<p role="status" className="mt-2 text-xs text-info">{authMessage}</p>}</section></div>}
+      {lockedPage && <LockedFeature title={lockedPage === "Admin Dashboard" ? "Admin access required" : `${lockedPage} is an Elite feature`} description={lockedPage === "Admin Dashboard" ? "You do not have permission to access administrative tools." : "This section is included with the Elite preview plan. Choose a plan to review membership details."} onClose={() => setLockedPage(null)} onUpgrade={() => { setLockedPage(null); setActive("Membership"); }} />}
     </div>
   );
 }

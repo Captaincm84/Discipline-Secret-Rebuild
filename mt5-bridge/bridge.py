@@ -38,6 +38,12 @@ def load_config() -> dict[str, str]:
     return {"url": url, "key": key, "mt5_path": values.get("MT5_PATH", "").strip()}
 
 
+class SupabaseRequestError(RuntimeError):
+    def __init__(self, status: int, detail: str):
+        self.status = status
+        super().__init__(f"Supabase request failed ({status}): {detail[:500]}")
+
+
 def request_json(url: str, key: str, method: str = "GET", body: object | None = None,
                  token: str | None = None, extra_headers: dict[str, str] | None = None) -> object:
     headers = {"apikey": key, "Accept": "application/json"}
@@ -56,12 +62,12 @@ def request_json(url: str, key: str, method: str = "GET", body: object | None = 
             return json.loads(payload) if payload else None
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Supabase request failed ({error.code}): {detail[:500]}") from error
+        raise SupabaseRequestError(error.code, detail) from error
     except urllib.error.URLError as error:
         raise RuntimeError(f"Could not reach Supabase: {error.reason}") from error
 
 
-def login_with_google(config: dict[str, str]) -> dict[str, object]:
+def login_with_google(config: dict[str, str], cancelled=lambda: False) -> dict[str, object]:
     verifier = secrets.token_urlsafe(64)
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     challenge = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
@@ -70,7 +76,11 @@ def login_with_google(config: dict[str, str]) -> dict[str, object]:
 
     class CallbackHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
-            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path != "/callback":
+                self.send_error(404)
+                return
+            query = urllib.parse.parse_qs(parsed.query)
             result["code"] = query.get("code", [""])[0]
             result["error"] = query.get("error_description", query.get("error", [""]))[0]
             self.send_response(200 if result.get("code") else 400)
@@ -95,8 +105,14 @@ def login_with_google(config: dict[str, str]) -> dict[str, object]:
     print("Opening Google sign-in in your browser…")
     webbrowser.open(f"{config['url']}/auth/v1/authorize?{query}")
     try:
-        if not finished.wait(300):
-            raise RuntimeError("Sign-in timed out after five minutes. Run the bridge again to retry.")
+        deadline = time.monotonic() + 300
+        while not finished.wait(.25):
+            if cancelled():
+                raise InterruptedError("Connection cancelled.")
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Sign-in timed out after five minutes. Run the bridge again to retry.")
+        if cancelled():
+            raise InterruptedError("Connection cancelled.")
     finally:
         server.shutdown()
         server.server_close()
@@ -113,6 +129,7 @@ def login_with_google(config: dict[str, str]) -> dict[str, object]:
     user = session.get("user")
     if not isinstance(user, dict) or not user.get("id"):
         session["user"] = request_json(f"{config['url']}/auth/v1/user", config["key"], token=str(session["access_token"]))
+    session.setdefault("expires_at", int(time.time()) + int(session.get("expires_in") or 3600))
     return session
 
 
@@ -126,7 +143,35 @@ def refresh_session(config: dict[str, str], session: dict[str, object]) -> dict[
     )
     if not isinstance(refreshed, dict) or not refreshed.get("access_token"):
         raise RuntimeError("Supabase session could not be refreshed. Restart the bridge and sign in again.")
+    refreshed.setdefault("expires_at", int(time.time()) + int(refreshed.get("expires_in") or 3600))
+    if not refreshed.get("user"):
+        refreshed["user"] = session.get("user")
     return refreshed
+
+
+def read_snapshot(mt5: object, account: object, positions: tuple) -> dict:
+    """Only a bounded, allow-listed read-only snapshot, with no account identifiers."""
+    orders = mt5.orders_get()
+    current_positions = [{
+        "symbol": str(p.symbol), "side": "buy" if p.type == mt5.POSITION_TYPE_BUY else "sell",
+        "volume": float(p.volume), "price_open": float(p.price_open), "price_current": float(p.price_current),
+        "sl": float(p.sl), "tp": float(p.tp), "profit": float(p.profit),
+    } for p in positions[:100]]
+    pending = None if orders is None else [{
+        "symbol": str(o.symbol), "type": str(o.type), "volume": float(o.volume_current),
+        "price_open": float(o.price_open), "sl": float(o.sl), "tp": float(o.tp),
+    } for o in orders[:100]]
+    symbols = list(dict.fromkeys([p["symbol"] for p in current_positions] + [o["symbol"] for o in pending or []]))
+    # Include visible market-watch symbols even when there are no active trades.
+    symbols.extend(s.name for s in (mt5.symbols_get() or ()) if getattr(s, "visible", False) and s.name not in symbols)
+    quotes = []
+    for symbol in symbols[:30]:
+        tick = mt5.symbol_info_tick(symbol)
+        if tick is not None:
+            quotes.append({"symbol": symbol, "bid": float(tick.bid), "ask": float(tick.ask),
+                           "time": datetime.fromtimestamp(tick.time, timezone.utc).isoformat()})
+    return {"observed_at": datetime.now(timezone.utc).isoformat(), "positions": current_positions,
+            "pending_orders": pending, "quotes": quotes}
 
 
 def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int], account: object,
@@ -163,6 +208,14 @@ def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int],
         last_close = max(closed, key=lambda item: (int(getattr(item, "time_msc", 0)), int(item.ticket)))
         first_open = min(opened, key=lambda item: (int(getattr(item, "time_msc", 0)), int(item.ticket)))
         opening_order = orders_by_ticket.get(int(getattr(first_open, "order", 0)))
+        closing_order = orders_by_ticket.get(int(getattr(last_close, "order", 0)))
+        def historical_level(field: str) -> float | None:
+            # Brokers may record the final levels on the closing order.
+            for record in (closing_order, opening_order, last_close, first_open):
+                value = float(getattr(record, field, 0) or 0)
+                if value > 0:
+                    return round(value, 8)
+            return None
         close_reason = int(getattr(last_close, "reason", -1))
         exit_type = "Stop Loss Hit" if close_reason == getattr(mt5, "DEAL_REASON_SL", object()) else "Target Hit" if close_reason == getattr(mt5, "DEAL_REASON_TP", object()) else "Manual Exit"
         account_label = f"{account.login}:{account.server}"
@@ -172,9 +225,9 @@ def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int],
             "side": "buy" if int(first_open.type) == mt5.DEAL_TYPE_BUY else "sell",
             "quantity": round(open_volume, 8), "entry_price": round(entry_price, 8), "exit_price": round(exit_price, 8),
             "fees": round(fees, 8), "pnl": round(gross + fees + swaps, 8),
-            "stop_loss": round(float(getattr(opening_order, "sl", 0) or 0), 8) if opening_order else None,
-            "take_profit": round(float(getattr(opening_order, "tp", 0) or 0), 8) if opening_order else None,
-            "trading_session": None, "reason": None, "confirmation": None, "correction": None, "exit_type": exit_type,
+            "stop_loss": historical_level("sl"),
+            "take_profit": historical_level("tp"),
+            "exit_type": exit_type,
             "opened_at": datetime.fromtimestamp(int(first_open.time), timezone.utc).isoformat(),
             "closed_at": datetime.fromtimestamp(int(last_close.time), timezone.utc).isoformat(),
             "notes": f"Imported from MT5 position {position_id} ({account_label}); net P&L includes commission, fees, and swap.",
@@ -183,20 +236,31 @@ def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int],
     return rows
 
 
-def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], lookback_days: int, dry_run: bool) -> tuple[dict[str, object], int]:
-    session = refresh_session(config, session)
+def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], lookback_days: int, dry_run: bool, *, include_snapshot=False, cancelled=lambda: False, expected_account=None, sent_rows=None, refresh_auth=True) -> tuple[dict[str, object], int]:
+    if refresh_auth:
+        session = refresh_session(config, session)
     account = mt5.account_info()
     if account is None:
         raise RuntimeError(f"MT5 account unavailable: {mt5.last_error()}")
-    end = datetime.now(timezone.utc)
-    deals = mt5.history_deals_get(end - timedelta(days=lookback_days), end)
+    if expected_account is not None and f"{account.login}:{account.server}" != expected_account:
+        raise PermissionError("MT5 account changed. Reconnect to authorize the new account.")
+    if cancelled():
+        raise InterruptedError("Connection cancelled.")
+    now = datetime.now(timezone.utc)
+    history_start = now - timedelta(days=lookback_days)
+    # MT5 deal/order timestamps can use the broker's server clock. A broker
+    # ahead of UTC may report a newly closed trade with a timestamp greater
+    # than UTC now. Include a forward buffer when querying history; MT5 still
+    # returns only records that actually exist in the terminal.
+    history_end = now + timedelta(days=1)
+    deals = mt5.history_deals_get(history_start, history_end)
     if deals is None:
         raise RuntimeError(f"MT5 trade history unavailable: {mt5.last_error()}")
     positions = mt5.positions_get()
     if positions is None:
         raise RuntimeError(f"MT5 open positions unavailable: {mt5.last_error()}")
     open_ids = {int(getattr(position, "identifier", 0)) for position in positions}
-    order_history = mt5.history_orders_get(end - timedelta(days=lookback_days), end)
+    order_history = mt5.history_orders_get(history_start, history_end)
     orders_by_ticket = {int(order.ticket): order for order in (order_history or ())}
     user = session.get("user")
     if not isinstance(user, dict) or not user.get("id"):
@@ -222,15 +286,33 @@ def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], l
         "mt5_login": str(account.login), "mt5_server": str(account.server), "currency": str(account.currency),
         "initial_balance": initial_balance, "current_balance": float(account.balance), "equity": float(account.equity),
     }]
+    if include_snapshot:
+        snapshot = read_snapshot(mt5, account, positions)
+        snapshot["closed_trades_revision"] = hashlib.sha256(
+            json.dumps(sorted(rows, key=lambda row: row["external_id"]), sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        snapshot["completed_sync_at"] = account_payload[0]["last_sync_at"]
+        account_payload[0]["mt5_snapshot"] = snapshot
     account_upsert = urllib.parse.urlencode({"on_conflict": "user_id,provider,account_label"})
-    request_json(f"{config['url']}/rest/v1/api_connections?{account_upsert}", config["key"], method="POST", body=account_payload,
-                 token=str(session["access_token"]), extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
-    if rows:
+    changed = rows if sent_rows is None else [
+        row for row in rows if sent_rows.get(row["external_id"]) != json.dumps(row, sort_keys=True)
+    ]
+    if changed:
         query = urllib.parse.urlencode({"on_conflict": "user_id,source,external_id"})
         url = f"{config['url']}/rest/v1/trades?{query}"
-        for offset in range(0, len(rows), 500):
-            request_json(url, config["key"], method="POST", body=rows[offset:offset + 500], token=str(session["access_token"]),
+        for offset in range(0, len(changed), 500):
+            if cancelled():
+                raise InterruptedError("Connection cancelled.")
+            request_json(url, config["key"], method="POST", body=changed[offset:offset + 500], token=str(session["access_token"]),
                          extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+    # The timestamp serves as a completed-sync watermark, not the start of a write.
+    if cancelled():
+        raise InterruptedError("Connection cancelled.")
+    request_json(f"{config['url']}/rest/v1/api_connections?{account_upsert}", config["key"], method="POST", body=account_payload,
+                 token=str(session["access_token"]), extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+    if sent_rows is not None:
+        sent_rows.clear()
+        sent_rows.update({row["external_id"]: json.dumps(row, sort_keys=True) for row in rows})
     print(f"Synced {len(rows)} closed MT5 position(s) and balance {account.balance} {account.currency} for account {account.login} → {account.server}.")
     return session, len(rows)
 

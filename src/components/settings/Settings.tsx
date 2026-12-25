@@ -1,8 +1,12 @@
+import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { BriefcaseBusiness, Check, ChevronRight, CircleHelp, Globe2, Link2, Mail, Save, Settings2, ShieldCheck, UserRound, WalletCards } from "lucide-react";
 import { useAccess } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "@/lib/supabase";
+import { useJournalReport } from "@/lib/journal-report";
+import { JOURNAL_STORAGE_KEY, JOURNAL_CHANGED_EVENT, readJournalStore } from "@/lib/journal-store";
+import { parseBrokerCsv, appendBrokerCsv, CSV_TEMPLATE } from "@/lib/broker-csv";
 
 const STORAGE_KEY = "discipline-secrets.profile-settings.v1";
 const timezoneOptions = [
@@ -46,11 +50,11 @@ function Field({ label, children, className = "" }: { label: string; children: R
 function MultiSelect({ label, values, options, onChange }: { label: string; values: string[]; options: string[]; onChange: (next: string[]) => void }) {
   return <fieldset className="min-w-0 space-y-2"><legend className="mb-2 text-xs font-medium">{label}</legend><div className="flex flex-wrap gap-2">{options.map((option) => {
     const checked = values.includes(option);
-    return <label key={option} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors ${checked ? "border-primary/60 bg-primary/15 text-foreground" : "border-border bg-background text-muted-foreground hover:text-foreground"}`}><input type="checkbox" className="accent-blue-500" checked={checked} onChange={() => onChange(checked ? values.filter((item) => item !== option) : [...values, option])}/>{option}</label>;
+    return <label key={option} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors ${checked ? "border-primary/60 bg-primary/15 text-foreground" : "border-border bg-background text-muted-foreground hover:text-foreground"}`}><input type="checkbox" className="accent-primary" checked={checked} onChange={() => onChange(checked ? values.filter((item) => item !== option) : [...values, option])}/>{option}</label>;
   })}</div></fieldset>;
 }
 
-export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "Help & Support") => void }) {
+export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "Help & Support" | "Journal") => void }) {
   const [activeTab, setActiveTab] = useState<Tab>(() => {
     try { const requested = localStorage.getItem("discipline.settings.open-tab"); localStorage.removeItem("discipline.settings.open-tab"); if (requested === "Integrations") return requested; } catch { /* Use the default tab if browser storage is unavailable. */ }
     return "Profile";
@@ -58,6 +62,27 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
   const [saved, setSaved] = useState<Values>(readValues);
   const [values, setValues] = useState<Values>(saved);
   const [message, setMessage] = useState("");
+  const report = useJournalReport();
+  const [csvPreview, setCsvPreview] = useState<{ broker: string; rows: ReturnType<typeof parseBrokerCsv> } | null>(null);
+  const [csvMessage, setCsvMessage] = useState("");
+  const loadCsv = async (file: File | undefined, broker: string) => {
+    if (!file) return;
+    setCsvPreview(null); setCsvMessage("");
+    try {
+      if (file.size > 2_000_000) throw Error("CSV must be under 2 MB.");
+      setCsvPreview({broker, rows: parseBrokerCsv(await file.text(), broker)});
+    } catch (cause) { setCsvMessage(cause instanceof Error ? cause.message : "CSV could not be read."); }
+  };
+  const importCsv = () => {
+    if (!csvPreview) return;
+    try {
+      const result = appendBrokerCsv(readJournalStore(), csvPreview.rows);
+      localStorage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(result.store));
+      window.dispatchEvent(new Event(JOURNAL_CHANGED_EVENT));
+      setCsvMessage(`${result.imported} closed trades imported into Manual Entry. Duplicate rows skipped.`);
+      setCsvPreview(null); report.setSource("manual");
+    } catch (cause) { setCsvMessage(cause instanceof Error ? cause.message : "CSV could not be imported."); }
+  };
   const [lockedIntegrations, setLockedIntegrations] = useState(false);
   const [loadingAccount, setLoadingAccount] = useState(isSupabaseConfigured);
   const { isAdmin, plan, isPreview } = useAccess();
@@ -94,9 +119,10 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
       if (isSupabaseConfigured) {
         const user = supabaseAuth.readSession()?.user;
         if (!user) throw new Error("Please sign in again to save settings.");
+        const existing = await supabaseRest<Array<{ journal_preferences: Record<string, unknown> | null }>>(`user_settings?select=journal_preferences&user_id=eq.${user.id}&limit=1`);
         await Promise.all([
           supabaseRest(`profiles?id=eq.${user.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ display_name: normalized.displayName, contact_email: normalized.contactEmail || null, mobile_number: normalized.mobile || null, timezone: normalized.timezone, delivery_email: normalized.deliveryEmail || null, updated_at: new Date().toISOString() }) }),
-          supabaseRest(`user_settings?user_id=eq.${user.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ trading_profile: { experience: normalized.experience, markets: normalized.markets, instruments: normalized.instruments, style: normalized.style, goal: normalized.goal, challenges: normalized.challenges, otherChallenge: normalized.otherChallenge }, journal_preferences: { session: normalized.session, customSession: normalized.customSession, currency: normalized.currency }, updated_at: new Date().toISOString() }) }),
+          supabaseRest(`user_settings?user_id=eq.${user.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ trading_profile: { experience: normalized.experience, markets: normalized.markets, instruments: normalized.instruments, style: normalized.style, goal: normalized.goal, challenges: normalized.challenges, otherChallenge: normalized.otherChallenge }, journal_preferences: { ...(existing[0]?.journal_preferences || {}), session: normalized.session, customSession: normalized.customSession, currency: normalized.currency }, updated_at: new Date().toISOString() }) }),
         ]);
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized)); setSaved(normalized); setValues(normalized); setMessage("Changes saved.");
@@ -104,9 +130,11 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
   };
   const saveBar = <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/30 px-4 py-3"><p role="status" aria-live="polite" className="min-h-4 text-xs text-muted-foreground">{message || (isSupabaseConfigured ? "Changes save to your account." : "Your changes are saved locally in this browser.")}</p><button type="submit" disabled={!changed || loadingAccount} className="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"><Save className="size-4"/>{message === "Changes saved." ? <><Check className="size-4"/>Saved</> : "Save Changes"}</button></div>;
 
-  return <div className="mx-auto w-full max-w-5xl space-y-4">
-    <div role="tablist" aria-label="Settings sections" className="flex w-full gap-2 overflow-x-auto border-b border-border pb-2">
-      {tabItems.map(({ label, icon: Icon }) => <button key={label} role="tab" aria-selected={activeTab === label} onClick={() => { if (label === "Integrations" && !isAdmin && plan !== "Elite") { setLockedIntegrations(true); return; } setActiveTab(label); setMessage(""); }} className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${activeTab === label ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-alt hover:text-foreground"}`}><Icon className="size-4"/>{label}</button>)}
+  const chooseTab=(label:Tab)=>{if (label === "Integrations" && !isAdmin && plan !== "Elite") { setLockedIntegrations(true); return; } setActiveTab(label); setMessage("");};
+  const swipe=useTabSwipe(tabItems.map(t=>t.label),activeTab,chooseTab);
+  return <div {...swipe} className="tab-swipe-page mx-auto w-full max-w-5xl space-y-4">
+    <div role="tablist" aria-label="Settings sections" className="mobile-tab-group flex w-full gap-2 overflow-x-auto border-b border-border pb-2">
+      {tabItems.map(({ label, icon: Icon }) => <button key={label} role="tab" aria-selected={activeTab === label} onClick={() => chooseTab(label)} className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${activeTab === label ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-alt hover:text-foreground"}`}><Icon className="size-4"/>{label}</button>)}
     </div>
 
     {activeTab === "Profile" && <form onSubmit={save} className="space-y-4">
@@ -147,9 +175,12 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
     </form>}
 
     {activeTab === "Integrations" && <Card title="Broker Connections" icon={Link2} className="overflow-hidden">
-      <div className="col-span-full !grid-cols-1 !gap-0 !p-0"><p className="border-b border-border px-4 py-3 text-xs text-muted-foreground">Read-only trade-history import only. This app will not place or execute trades. Broker authorization stays disabled until official developer apps and server-side secrets are configured.</p>{["MetaTrader 5","Zerodha","Delta Exchange","Angel One"].map((provider) => <div key={provider} className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 last:border-0 sm:flex-nowrap"><span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-alt"><ShieldCheck className="size-4 text-muted-foreground"/></span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{provider}</p><p className="text-xs text-muted-foreground">Fetch trade history and sync journal records. No order placement.</p></div><span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-[11px] text-warning">Needs secure setup</span><button type="button" disabled title="Configure the official broker app and server-side secrets first" className="rounded-md border border-border px-3 py-2 text-xs font-medium opacity-45">Connect</button></div>)}</div>
+      <div className="col-span-full !grid-cols-1 !gap-0 !p-0"><p className="border-b border-border px-4 py-3 text-xs text-muted-foreground">Read-only trade import. MT5 syncs via the installed connector. Other brokers support closed-trade CSV imports; live API connections are not configured.</p>{["MetaTrader 5","Zerodha","Delta Exchange","Angel One"].map(provider => <div key={provider} className="broker-row"><span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-alt"><ShieldCheck className="size-4 text-muted-foreground"/></span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{provider}</p><p className="text-xs text-muted-foreground">Fetch closed trades. No order placement.</p></div><div className="broker-actions">{provider === "MetaTrader 5" ? <button type="button" onClick={()=>{report.setSource("mt5");onNavigate?.("Journal");}} className="rounded-md border border-primary/50 bg-primary/15 px-3 py-2 text-xs font-medium text-primary">MT5 From local</button> : <label className="cursor-pointer rounded-md border border-primary/50 bg-primary/15 px-3 py-2 text-xs font-medium text-primary">Upload CSV<input type="file" accept=".csv,text/csv" aria-label={`Upload CSV for ${provider}`} className="sr-only" onChange={event=>{void loadCsv(event.target.files?.[0],provider);event.target.value="";}}/></label>}<button type="button" disabled className="rounded-md border border-border px-3 py-2 text-xs opacity-45" title={provider === "MetaTrader 5" ? "Use the installed MT5 connector" : "Live API connection not configured"}>Connect</button></div></div>)}
+      <div className="px-4 pb-4 pt-3 text-xs text-muted-foreground"><a href={"data:text/csv;charset=utf-8,"+encodeURIComponent(CSV_TEMPLATE)} download="closed-trades-template.csv" className="text-info underline">Download CSV template</a><p className="mt-1">Use normalized closed-trade CSV data with dates, side, quantity and realized P&amp;L in your journal currency. Broker-specific raw order exports are not converted automatically.</p>
+      {csvPreview && <div className="mt-3 rounded border border-border p-3"><p className="font-medium text-foreground">{csvPreview.broker}: {csvPreview.rows.length} closed trades ready to import</p><p className="mt-1">This adds records to the local Manual Entry journal; existing trades remain.</p><div className="mt-2 flex gap-2"><button onClick={importCsv} className="rounded bg-primary px-3 py-2 text-primary-foreground">Import trades</button><button onClick={()=>setCsvPreview(null)} className="rounded border border-border px-3 py-2">Cancel</button></div></div>}{csvMessage&&<p role="status" className="mt-2">{csvMessage}</p>}</div>
+      </div>
     </Card>}
-    <p className="text-[11px] text-muted-foreground">{isSupabaseConfigured ? "Profile and journal preferences sync to your account. Broker connections remain unavailable in this preview." : "Settings are stored on this device for frontend preview. Account sync and broker connections will be available in a future step."}</p>
+    <p className="text-[11px] text-muted-foreground">{isSupabaseConfigured ? "Profile and journal preferences sync to your account. MT5 uses the connector; other broker live connections are not configured." : "Settings are stored on this device for frontend preview. Account sync and broker connections will be available in a future step."}</p>
     {lockedIntegrations && <LockedFeature title="Broker connections are an Elite feature" description="Elite preview includes broker API connection access. Choose Elite to preview this integrations section." onClose={() => setLockedIntegrations(false)} onUpgrade={() => { setLockedIntegrations(false); onNavigate?.("Membership"); }} />}
   </div>;
 }

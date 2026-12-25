@@ -5,3 +5,7 @@ dist/
 !.env.example
 mt5-bridge/.env
 mt5-bridge/__pycache__/
+
+mt5-bridge/releases/
+mt5-bridge/connector/__pycache__/
+

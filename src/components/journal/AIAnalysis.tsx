@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BrainCircuit, LoaderCircle, X } from "lucide-react";
+import { tradingBehaviour, QUICK_TRADE_MINUTES } from "@/lib/trading-behaviour";
+import { useJournalReport } from "@/lib/journal-report";
+import { supabaseAuth } from "@/lib/supabase";
+
+type Result = { analysis: string; model: string; trades: number; snapshotAt: string | null; syncedAt: string | null; generatedAt?: string; nextAt?:string };
+const TWELVE_HOURS=12*60*60*1000;
+async function analysisSession() {
+  let session = supabaseAuth.readSession();
+  if (!session) throw new Error("Sign in to analyze your MT5 data.");
+  if (session.expires_at && session.expires_at * 1000 < Date.now() + 60_000) session = await supabaseAuth.refresh(session);
+  return session;
+}
+
+export function AIAnalysis({ onUpgrade, accountId, accountLabel }: { onUpgrade?: () => void; accountId?: string; accountLabel?: string }) {
+  const [open, setOpen] = useState(false);
+  const report = useJournalReport();
+  const liveBehaviour=useMemo(()=>tradingBehaviour(report.entries,report.source),[report.entries,report.source]);
+  const liveStats = useMemo(() => {
+    const trades = report.entries.map(e => e.trade);
+    let wins = 0, losses = 0, grossWin = 0, grossLoss = 0, ws = 0, ls = 0, maxWin = 0, maxLoss = 0;
+    const groups = new Map<string, {count:number; net:number}>();
+    const corrections = new Map<string, number>();
+    for (const t of trades) {
+      const pnl = Number(t.profit) || 0;
+      if (pnl > 0) { wins++; grossWin += pnl; ws++; ls=0; }
+      else if (pnl < 0) { losses++; grossLoss -= pnl; ls++; ws=0; }
+      else { ws=0; ls=0; }
+      maxWin=Math.max(maxWin,ws); maxLoss=Math.max(maxLoss,ls);
+      for (const label of [t.symbol && "Symbol: "+t.symbol, t.session && "Session: "+t.session, t.reason && "Setup: "+t.reason].filter(Boolean)) {
+        const g=groups.get(label)||{count:0,net:0}; g.count++; g.net+=pnl; groups.set(label,g);
+      }
+      if (t.correction && !/^(none|n\/a|-)$/i.test(t.correction)) corrections.set(t.correction,(corrections.get(t.correction)||0)+1);
+    }
+    const money=(n:number)=>new Intl.NumberFormat("en-IN",{style:"currency",currency:report.currency||"USD",maximumFractionDigits:2}).format(n);
+    const ranked=[...groups].filter(([,g])=>g.count>=3).sort((a,b)=>b[1].net-a[1].net);
+    const positive=ranked.filter(([,g])=>g.net>0).slice(0,3).map(([label,g])=>label+" | "+money(g.net)+" ("+g.count+" trades)");
+    const negative=ranked.filter(([,g])=>g.net<0).reverse().slice(0,3).map(([label,g])=>label+" | "+money(g.net)+" ("+g.count+" trades)");
+    const mistakes=[...corrections].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([label,count])=>label+" ("+count+" tagged trades)");
+    return {count:trades.length,wins,losses,rate:trades.length?wins/trades.length*100:0,net:grossWin-grossLoss,avgWin:wins?grossWin/wins:0,avgLoss:losses?grossLoss/losses:0,maxWin,maxLoss,positive,negative,mistakes,money};
+  }, [report.entries, report.currency]);
+  const cacheKey=`discipline.ai-report.v2:${supabaseAuth.readSession()?.user.id||"local"}:${report.source}:${accountId||"manual"}`;
+  type SavedReport={createdAt:number;stats:Omit<typeof liveStats,"money">;behaviour:{quickCount:number;sessions:typeof liveBehaviour.sessions}};
+  const readReport=():SavedReport|null=>{try{return JSON.parse(localStorage.getItem(cacheKey)||"null");}catch{return null;}};
+  const [saved,setSaved]=useState<SavedReport|null>(readReport);
+  const [clock,setClock]=useState(Date.now());
+  const [nextAt,setNextAt]=useState<number>(0);
+  const stats=saved?{...saved.stats,money:liveStats.money}:liveStats;
+  const behaviour=saved?{quick:{size:saved.behaviour.quickCount},sessions:saved.behaviour.sessions}:liveBehaviour;
+  const generated=!!saved;
+  const reportReady=!saved||clock>=saved.createdAt+TWELVE_HOURS;
+  const aiReady=clock>=nextAt;
+  const generate=()=>{
+    if(!reportReady)return;
+    const {money,...serializable}=liveStats;
+    const value:SavedReport={createdAt:Date.now(),stats:serializable,behaviour:{quickCount:liveBehaviour.quick.size,sessions:liveBehaviour.sessions}};
+    setSaved(value);try{localStorage.setItem(cacheKey,JSON.stringify(value));}catch{}
+  };
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  const [access, setAccess] = useState<"checking" | "allowed" | "denied" | "error">("checking");
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (!open) return;
+    setClock(Date.now()); const clockInterval=window.setInterval(()=>setClock(Date.now()),1000*30);
+    const controller = new AbortController();
+    let checking = false;
+    const verify = async () => {
+      if (checking || request.current || controller.signal.aborted) return;
+      checking = true;
+      try {
+        const session = await analysisSession();
+        const response = await fetch("/api/ai-analysis"+(accountId?"?accountId="+encodeURIComponent(accountId):""), { signal: controller.signal, headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok || typeof data.allowed !== "boolean") throw new Error("Membership check failed.");
+        if (!controller.signal.aborted) {
+          setAccess(data.allowed ? "allowed" : "denied");
+          if(data.allowed){if(data.nextAt)setNextAt(Date.parse(data.nextAt));if(data.result?.analysis)setResult(data.result);}
+          if (!data.allowed) { setResult(null); setError(""); }
+        }
+      } catch {
+        if (!controller.signal.aborted) setAccess("error");
+      } finally { checking = false; }
+    };
+    void verify();
+    const interval = window.setInterval(() => void verify(), 30_000);
+    return () => { controller.abort(); window.clearInterval(interval); window.clearInterval(clockInterval); };
+  }, [open,accountId]);
+  const analyze = async () => {
+    if (request.current || access !== "allowed" || !accountId || !aiReady) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true); setError("");
+    try {
+      const session = await analysisSession();
+      const response = await fetch("/api/ai-analysis", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ question: "Return three sections only: Positive Points, Negative Points, Improvement Steps. Flag entries within 5 minutes of the previous entry as Quick Trades and sessions with 3 or more entries as Overtrading Warning when supported by entry timestamps. Highlight 3 or more losses separately. Do not speculate about intent.", consent: true, accountId }) });
+      const data = await response.json().catch(() => null);
+      if (response.status === 403 && data?.code === "ELITE_REQUIRED") {
+        if (!controller.signal.aborted) setAccess("denied");
+        return;
+      }
+      if(data?.nextAt)setNextAt(Date.parse(data.nextAt));
+      if (!response.ok || !data?.analysis) throw new Error(data?.error || "AI Analysis is unavailable. Check the server setup.");
+      if (!controller.signal.aborted) setResult(data);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Analysis failed.");
+    } finally {
+      if (request.current === controller) { request.current = null; setLoading(false); }
+    }
+  };
+  const close = () => { request.current?.abort(); request.current = null; setLoading(false); setOpen(false); setError(""); };
+  return <>
+    <button type="button" onClick={() => { setAccess("checking"); setOpen(true); }} className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground hover:brightness-110"><BrainCircuit className="size-4"/>AI Analysis</button>
+    {open && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/65 p-4" onKeyDown={event => { if (event.key === "Escape") close(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="ai-analysis-title" className="max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-2xl">
+        <div className="flex items-center justify-between gap-3"><h2 id="ai-analysis-title" className="flex items-center gap-2 font-semibold"><BrainCircuit className="size-5 text-primary"/>AI Analysis</h2><button aria-label="Close analysis" onClick={close} className="rounded p-1 hover:bg-surface-alt"><X className="size-5"/></button></div>
+        {access === "checking" && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Checking membership…</p>}
+        {access === "denied" && <div className="mt-4 rounded-md border border-primary/30 bg-primary/10 p-4"><h3 className="text-sm font-semibold">Upgrade to Elite</h3><p className="mt-1 text-xs text-muted-foreground">AI Analysis is available only with an active Elite Membership.</p>{onUpgrade && <button onClick={() => { close(); onUpgrade(); }} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Upgrade to Elite</button>}</div>}
+        {access === "error" && <p role="alert" className="mt-4 text-sm text-loss">Unable to verify your membership. Please try again shortly.</p>}
+        {access === "allowed" && <>
+        <p className="mt-3 text-xs text-muted-foreground">{accountLabel ? `Account: ${accountLabel}. Review the selected account across all available dates.` : "Review your manual journal across available dates. AI enhancement requires a synced MT5 account."}</p>
+        <button disabled={!reportReady || report.loading || (report.source==="mt5"&&!accountId)} onClick={generate} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{reportReady?"Generate Analysis":"Analysis saved"}</button>{saved&&<p className="mt-2 text-xs text-muted-foreground">Generated {new Date(saved.createdAt).toLocaleString()} · Next report available {new Date(saved.createdAt+TWELVE_HOURS).toLocaleString()}</p>}
+        {!generated && result&&<article className="mt-4 rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">Saved AI analysis · {result.generatedAt?new Date(result.generatedAt).toLocaleString():"previous request"}</p><div className="whitespace-pre-wrap text-sm">{result.analysis}</div></article>}
+        {generated && <div className="mt-4 space-y-3">
+          <p className="text-xs text-warning">Reviewed {stats.count} closed trades across available dates. Calculated journal review.</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{[
+            ["Total Trades",String(stats.count),`${stats.wins} winning / ${stats.losses} losing / ${stats.count-stats.wins-stats.losses} flat`],
+            ["Win Rate",stats.rate.toFixed(1)+"%",""],["Net P&L",stats.money(stats.net),""],
+            ["Average Win / Loss",stats.money(stats.avgWin)+" / "+stats.money(stats.avgLoss),""],
+            ["Maximum Winning Streak",String(stats.maxWin),""],["Maximum Losing Streak",String(stats.maxLoss),""]
+          ].map(([label,value,sub])=><section key={label} className="rounded-lg border border-border bg-background p-3"><p className="text-xs text-muted-foreground">{label}</p><b className="mt-1 block text-lg tabular-nums text-info">{value}</b>{sub&&<p className="mt-1 text-xs text-muted-foreground">{sub}</p>}</section>)}</div>
+          <section className="rounded-lg border border-profit/35 bg-profit/5 p-4"><h3 className="font-semibold text-profit">Positive Points</h3><ul className="mt-2 space-y-1 text-sm">{stats.positive.length?stats.positive.map(x=><li key={x}>• {x}</li>):<li className="text-muted-foreground">Not enough recorded evidence of positive patterns yet.</li>}</ul></section>
+          <section className="rounded-lg border border-loss/35 bg-loss/5 p-4"><h3 className="font-semibold text-loss">Negative Points</h3><ul className="mt-2 space-y-1 text-sm">{[...stats.mistakes,...stats.negative].map(x=><li key={x}>• {x}</li>)}{behaviour.quick.size>0&&<li className="text-warning">Quick Trades: {behaviour.quick.size} entries within {QUICK_TRADE_MINUTES} minutes of the previous entry.</li>}{behaviour.sessions.length>0&&<li className="text-warning">Overtrading Warning: {behaviour.sessions.length} session-days reached 3 trades.</li>}{behaviour.sessions.filter(g=>g.losses>=3).length>0&&<li className="font-semibold text-loss">High losses: {behaviour.sessions.filter(g=>g.losses>=3).length} session-days with 3 or more losing trades.</li>}{!stats.mistakes.length&&!stats.negative.length&&!behaviour.quick.size&&!behaviour.sessions.length&&<li className="text-muted-foreground">No negative patterns identified from the available data.</li>}</ul>{behaviour.sessions.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer">Session warning details</summary><div className="mt-2 space-y-1">{behaviour.sessions.map(g=><p key={g.day+g.session}>{g.day} · {g.session}: {g.trades} trades, <span className={g.losses>=3?"font-semibold text-loss":""}>{g.losses} losses ({stats.money(g.loss)} gross loss)</span></p>)}</div></details>}</section>
+          <section className="rounded-lg border-2 border-info/60 bg-info/10 p-4"><h3 className="text-lg font-bold text-info">Improvement Steps</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{behaviour.quick.size>0&&<li>Review rapid entries and record a deliberate pause and confirmation before the next entry.</li>}{behaviour.sessions.length>0&&<li>Review the session after the third entry and compare your actual activity with your planned limit.</li>}{behaviour.sessions.some(g=>g.losses>=3)&&<li>Review the losing entries separately and document which rules or conditions were present.</li>}<li>Review recorded corrections and verify the conditions behind each tagged mistake.</li><li>Compare losing patterns with profitable setups; document what was different.</li><li>Record setup confirmation and planned limits for the next session review.</li></ol></section>
+          <details className="rounded-lg border border-border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer text-sm">Data limitations</summary><p className="mt-2">Only available closed trades are included. Missing annotations cannot establish trade intent, discipline or talent. Streaks follow close order; behaviour tags use MT5 entry timestamps or manual journal time. Missing entry timestamps are not guessed. These warnings are journal rules, not proof of mistakes.</p></details>
+          <div className="flex flex-wrap items-center gap-2"><button disabled={loading || !accountId || !aiReady} onClick={()=>void analyze()} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{loading&&<LoaderCircle className="size-4 animate-spin"/>}{loading?"Analyzing…":"Enhance with AI"}</button><span className="text-xs text-muted-foreground">Optional · one request per 12 hours · sends up to 200 recent trades to OpenRouter</span></div>
+          {error && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">{error}</p>}
+          {nextAt>clock&&<p className="text-xs text-muted-foreground">Next AI enhancement: {new Date(nextAt).toLocaleString()}</p>}{result && <article className="rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">{result.model} · {result.trades} closed trades</p><div className="whitespace-pre-wrap text-sm leading-relaxed">{result.analysis}</div></article>}
+          <p className="text-xs text-muted-foreground">Educational journal review, not investment advice. AI can make mistakes.</p>
+        </div>}
+        </>}
+      </section>
+    </div>}
+  </>;
+}

@@ -38,7 +38,7 @@ function readConnectedAccess(): AccessValue {
   try {
     const encoded = session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     const claims = JSON.parse(atob(encoded));
-    const role: AppRole = claims.app_metadata?.role === "admin" ? "Admin" : "Member";
+    const role: AppRole = "Member";
     const claimPlan: MembershipPlan = ["Free", "Pro", "Elite"].includes(claims.app_metadata?.membership_plan) ? claims.app_metadata.membership_plan : "Free";
     return { plan: readTemporaryPlan(session.user.id) || claimPlan, role };
   } catch { return { plan: readTemporaryPlan(session.user.id) || "Free", role: "Member" }; }
@@ -51,30 +51,34 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let alive = true;
-    const syncConnectedAccess = async () => {
+    let generation = 0;
+    const syncConnectedAccess = async (_event?: Event, silent = false) => {
+      const attempt = ++generation;
+      const current = () => alive && attempt === generation;
       const session = supabaseAuth.readSession();
       if (!session) {
-        if (alive) { setAccess({ plan: "Free", role: "Member" }); setIsAccessReady(true); }
+        if (current()) { setAccess({ plan: "Free", role: "Member" }); setIsAccessReady(true); }
         return;
       }
-      if (alive) setIsAccessReady(false);
+      if (current() && !silent) setIsAccessReady(false);
       const next = readConnectedAccess();
-      if (alive) setAccess(next);
+      if (current() && !silent) setAccess(next);
       try {
-        const roles = await supabaseRest<Array<{ role: "member" | "admin" }>>("user_roles?select=role&user_id=eq." + encodeURIComponent(session.user.id) + "&limit=1");
-        if (alive) setAccess((value) => ({ ...value, role: roles[0]?.role === "admin" ? "Admin" : "Member" }));
-      } catch { /* Until role tables are applied, retain the signed token's role claim. */ }
+        const admin = await supabaseRest<boolean>("rpc/is_admin", { method: "POST", body: "{}" });
+        if (current()) setAccess((value) => ({ ...value, role: admin === true ? "Admin" : "Member" }));
+      } catch { /* Fail closed: no unverified admin access. */ }
       try {
-        const memberships = await supabaseRest<Array<{ plan: MembershipPlan; starts_at: string | null; ends_at: string | null }>>("memberships?select=plan,starts_at,ends_at&status=eq.active&order=created_at.desc&limit=1");
-        const current = memberships.find((membership) => (!membership.starts_at || new Date(membership.starts_at) <= new Date()) && (!membership.ends_at || new Date(membership.ends_at) > new Date()));
-        if (alive) setAccess((value) => ({ ...value, plan: current?.plan || readTemporaryPlan(session.user.id) || "Free" }));
+        const memberships = await supabaseRest<Array<{ plan: MembershipPlan; starts_at: string | null; ends_at: string | null }>>("memberships?select=plan,starts_at,ends_at&user_id=eq." + encodeURIComponent(session.user.id) + "&status=eq.active&order=created_at.desc");
+        const activeMembership = memberships.filter((membership) => (!membership.starts_at || new Date(membership.starts_at) <= new Date()) && (!membership.ends_at || new Date(membership.ends_at) > new Date())).sort((a,b) => ["Elite","Pro","Free"].indexOf(a.plan)-["Elite","Pro","Free"].indexOf(b.plan))[0];
+        if (current()) setAccess((value) => ({ ...value, plan: activeMembership?.plan || readTemporaryPlan(session.user.id) || "Free" }));
       } catch {
-        if (alive) setAccess((value) => ({ ...value, plan: readTemporaryPlan(session.user.id) || value.plan || "Free" }));
-      } finally { if (alive) setIsAccessReady(true); }
+        if (current()) setAccess((value) => ({ ...value, plan: readTemporaryPlan(session.user.id) || value.plan || "Free" }));
+      } finally { if (current()) setIsAccessReady(true); }
     };
     window.addEventListener("discipline-auth-changed", syncConnectedAccess);
+    const timer = window.setInterval(() => void syncConnectedAccess(undefined, true), 60_000);
     void syncConnectedAccess();
-    return () => { alive = false; window.removeEventListener("discipline-auth-changed", syncConnectedAccess); };
+    return () => { alive = false; window.clearInterval(timer); window.removeEventListener("discipline-auth-changed", syncConnectedAccess); };
   }, []);
 
   const update = (patch: Partial<AccessValue>) => setAccess((current) => {
@@ -100,7 +104,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
     setPlan: (plan: MembershipPlan) => update({ plan }),
     setRole: (role: AppRole) => update({ role }),
     activateTemporaryPlan,
-    isAdmin: access.role === "Admin",
+    isAdmin: isSupabaseConfigured && access.role === "Admin",
     isPreview: !isSupabaseConfigured,
     isAccessReady,
   }), [access, isAccessReady]);

@@ -1,0 +1,125 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "./supabase";
+
+type Workspace = {
+  source?: "manual" | "mt5";
+  accountId?: string;
+  tasks?: unknown[];
+  habits?: unknown[];
+  water?: Record<string, { count: number; goal: number }>;
+  exercise?: Record<string, number>;
+  exerciseActivities?: Record<string, string[]>;
+};
+const key = (id: string) => `discipline.workspace.v1:${id}`;
+const pendingKey = (id: string) => `discipline.workspace.pending.v1:${id}`;
+function read(id: string, pending = false): Workspace {
+  try { return JSON.parse(localStorage.getItem(pending ? pendingKey(id) : key(id)) || "{}"); } catch { return {}; }
+}
+function write(id: string, value: Workspace, pending = false) {
+  try { localStorage.setItem(pending ? pendingKey(id) : key(id), JSON.stringify(value)); } catch { /* Browser storage may be unavailable. */ }
+  if (!pending) {
+    window.dispatchEvent(new Event("discipline-workspace-changed"));
+    window.dispatchEvent(new Event("discipline-todo-changed"));
+  }
+}
+type SettingsRow = { journal_preferences: Record<string, unknown> | null };
+async function settings(id: string) {
+  const query = `user_settings?select=journal_preferences&user_id=eq.${encodeURIComponent(id)}&limit=1`;
+  let rows = await supabaseRest<SettingsRow[]>(query);
+  if (!rows.length) {
+    await supabaseRest("user_settings?on_conflict=user_id", {
+      method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify({ user_id: id }),
+    });
+    rows = await supabaseRest<SettingsRow[]>(query);
+  }
+  if (!rows.length) throw new Error("Account settings could not be loaded.");
+  return rows[0].journal_preferences || {};
+}
+let writes: Promise<unknown> = Promise.resolve();
+function flush(id: string) {
+  const operation = writes.catch(() => {}).then(async () => {
+    if (supabaseAuth.readSession()?.user.id !== id) return;
+    const patch = read(id, true);
+    if (!Object.keys(patch).length) return;
+    const prefs = await settings(id);
+    const previous = (prefs.disciplineWorkspace || {}) as Workspace;
+    const rows = await supabaseRest<SettingsRow[]>(`user_settings?user_id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH", headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ journal_preferences: { ...prefs, disciplineWorkspace: { ...previous, ...patch } }, updated_at: new Date().toISOString() }),
+    });
+    if (!rows.length) throw new Error("Account settings were not saved.");
+    const remaining = read(id, true);
+    for (const field of Object.keys(patch) as Array<keyof Workspace>) {
+      if (JSON.stringify(remaining[field]) === JSON.stringify(patch[field])) delete remaining[field];
+    }
+    write(id, remaining, true);
+  });
+  writes = operation;
+  return operation;
+}
+type Context = { data: Workspace; update: (patch: Partial<Workspace>) => void };
+const WorkspaceContext = createContext<Context>({ data: {}, update: () => {} });
+export function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
+  const id = supabaseAuth.readSession()?.user.id || "local";
+  const [data, setData] = useState<Workspace>(() => read(id));
+  const current = useRef(data);
+  const [ready, setReady] = useState(false);
+  const [warning, setWarning] = useState("");
+  useEffect(() => {
+    let active = true;
+    let loaded = false;
+    const load = async () => {
+      let next = read(id);
+      if (isSupabaseConfigured && id !== "local") {
+        try {
+          const prefs = await settings(id);
+          let cloud = prefs.disciplineWorkspace as Workspace | undefined;
+          if (!cloud) {
+            // Earlier versions stored the workspace in preferences.
+            try {
+              const old = await supabaseRest<Array<{ preferences: { disciplineWorkspace?: Workspace } }>>(`user_settings?select=preferences&user_id=eq.${encodeURIComponent(id)}&limit=1`);
+              cloud = old[0]?.preferences?.disciplineWorkspace;
+            } catch { /* Older accounts may not have that column. */ }
+          }
+          next = { ...(cloud || next), ...read(id, true) };
+          if (!prefs.disciplineWorkspace && Object.keys(next).length) {
+            write(id, { ...next, ...read(id, true) }, true);
+          }
+          await flush(id);
+          loaded = true;
+          if (active) setWarning("");
+        } catch {
+          next = { ...next, ...read(id, true) };
+          if (active) setWarning("Account sync is temporarily unavailable. Your changes are kept on this device and will retry.");
+        }
+      }
+      if (!active) return;
+      current.current = next; setData(next); write(id, next); setReady(true);
+    };
+    void load();
+    const retry = () => {
+      if (!isSupabaseConfigured || id === "local") return;
+      if (!loaded) { void load(); return; }
+      void flush(id).then(() => { if (active) setWarning(""); }).catch(() => { if (active) setWarning("Account sync is temporarily unavailable. Your changes are kept on this device and will retry."); });
+    };
+    window.addEventListener("online", retry);
+    const timer = window.setInterval(retry, 30000);
+    return () => { active = false; window.removeEventListener("online", retry); window.clearInterval(timer); };
+  }, [id]);
+  const update = (patch: Partial<Workspace>) => {
+    const next = { ...current.current, ...patch };
+    current.current = next; setData(next); write(id, next);
+    if (isSupabaseConfigured && id !== "local") {
+      write(id, { ...read(id, true), ...patch }, true);
+      void flush(id).then(() => setWarning("")).catch(() => setWarning("Account sync is temporarily unavailable. Your changes are kept on this device and will retry."));
+    }
+  };
+  if (!ready) return <p className="p-4 text-sm">Loading your saved preferences…</p>;
+  return <WorkspaceContext.Provider value={{ data, update }}>{warning && <p role="status" className="bg-warning/15 p-2 text-sm">{warning}</p>}{children}</WorkspaceContext.Provider>;
+}
+export function useAccountWorkspace() { return useContext(WorkspaceContext); }
+export function readWorkspaceTasks<T>() {
+  const id = supabaseAuth.readSession()?.user.id || "local";
+  return (read(id).tasks || []) as T[];
+}

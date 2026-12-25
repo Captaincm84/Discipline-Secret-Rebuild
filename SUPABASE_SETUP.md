@@ -26,16 +26,6 @@ Payments, membership activation, orders, broker credential exchange and admin ro
 The database is provisioned in the Lovable Supabase-backed cloud project. Confirm the database region and backup/point-in-time recovery retention in the project dashboard; availability and retention depend on the selected plan. Before production, enable the required managed backup tier and test a restore. An independent scheduled `pg_dump` backup needs a private destination and credentials, neither of which is configured in this workspace.
 
 
-## Razorpay one-time membership payments
+## Demo membership
 
-This workspace contains a Razorpay Standard Checkout scaffold for one-time Pro/Elite membership payments (currently ₹299 and ₹599 for one month). The browser cannot set the amount or activate a plan: an authenticated Edge Function creates the order, a second function verifies the signed checkout response against Razorpay's captured payment API, and a signed webhook reconciles captured/failed payments. Membership activation is atomic and idempotent across webhook and browser verification. Free remains free; renewal is manual and no recurring/subscription/automatic debit flow is implemented.
-
-Before enabling a real checkout:
-
-1. Configure this local app's Supabase URL and publishable key as described above, then apply both migrations in order, including `supabase/migrations/202612010002_razorpay_one_time_memberships.sql`.
-2. In **Supabase → Edge Functions → Secrets**, securely add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Never put the key secret or webhook secret in `.env`, frontend code, or chat.
-3. Deploy `razorpay-create-order`, `razorpay-verify-payment` and `razorpay-webhook`. Configure Razorpay's webhook URL as `https://<your-project-ref>.supabase.co/functions/v1/razorpay-webhook`, subscribe to `payment.captured` and `payment.failed`, and use the exact same webhook secret in both dashboards.
-4. First use Razorpay test credentials and test cards/UPI in the gateway sandbox. This workspace has not performed a charge or confirmed a live webhook.
-5. Set up a trusted scheduled job to call `public.expire_memberships()` daily. This project defines the expiry routine but does not configure a scheduler. Expiry will not debit or renew a customer; the customer must choose and consent to a new one-time checkout.
-
-Checkout stores only billing receipt details and gateway IDs. It never requests or stores card, bank, or UPI credentials. Payment history is scoped to the signed-in account; the receipt preview is for record keeping and is not represented as a tax invoice.
+Apply the demo membership migration and use Membership > Upgrade > Checkout to activate one 30-day Pro or Elite demo. No payments or gateway credentials are used. The backend verifies the signed-in account and preserves existing membership history.

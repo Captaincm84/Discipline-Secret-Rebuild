@@ -117,12 +117,10 @@ export function TradingViewCharts() {
   const displayPlan: Plan = isAdmin ? "Elite" : plan;
   const planInfo = plans.find((x) => x.name === displayPlan)!;
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-start justify-end gap-3">
-      <div className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Preview plan: <b className="text-foreground">{isAdmin ? "Admin" : plan}</b> · change it in the top bar</div>
-    </div>
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
-      <span className="flex items-center gap-2"><Sparkles className="size-4 text-primary" /> Preview mode — chart count changes with the selected plan.</span>
-      <span className={cn("rounded-full border border-border bg-card px-2.5 py-1 font-medium text-foreground")}>{plan} · {planInfo.charts} {planInfo.charts === 1 ? "chart" : "charts"}</span>
+    <div className="flex items-start justify-start">
+      <span className={cn("inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs font-medium", displayPlan === "Elite" ? "border-warning text-warning" : "border-border text-foreground")}>
+        {displayPlan} · {planInfo.charts} {planInfo.charts === 1 ? "chart" : "charts"}
+      </span>
     </div>
     <div className={cn("grid min-w-0 gap-3", displayPlan === "Free" ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2", displayPlan === "Elite" && "2xl:grid-cols-3")}>
       {Array.from({ length: planInfo.charts }, (_, i) => <ChartCard key={i + 1} number={i + 1} />)}

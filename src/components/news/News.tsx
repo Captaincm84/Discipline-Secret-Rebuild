@@ -1,3 +1,4 @@
+import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, LoaderCircle, Newspaper, RefreshCw, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,40 @@ function dateLabel(value: string) {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
+async function fetchNews(range: string, signal?: AbortSignal) {
+  const response = await fetch(`/api/forex-news?range=${range}`, {signal});
+  if (!response.ok) throw Error("News service unavailable.");
+  const data = await response.json() as { articles?: NewsItem[]; feeds?: {url: string; xml: string}[]; source: string };
+  const releases = (data.feeds || []).flatMap(feed => {
+    const doc = new DOMParser().parseFromString(feed.xml, "text/xml");
+    return Array.from(doc.querySelectorAll("item")).map(item => {
+      const published = item.querySelector("pubDate")?.textContent || "";
+      return {title:item.querySelector("title")?.textContent || "",url:item.querySelector("link")?.textContent || "",domain:new URL(feed.url).hostname,seendate: Number.isFinite(Date.parse(published)) ? new Date(published).toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"") : ""};
+    });
+  });
+  const items = (data.articles || releases).filter(item => item.title && /^https?:\/\//i.test(item.url)).sort((a,b)=>b.seendate.localeCompare(a.seendate)).slice(0,10);
+  return {items, source:data.source};
+}
+
+export function LatestNews() {
+  const [data,setData] = useState<{items: NewsItem[]; source: string} | null>(null);
+  const [error,setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let busy = false;
+    const load = async () => {
+      if (busy) return; busy = true;
+      try { const result = await fetchNews("7d",controller.signal); if(!controller.signal.aborted){setData(result);setError(false);} }
+      catch {if(!controller.signal.aborted)setError(true);}
+      finally {busy=false;}
+    };
+    void load(); const interval=window.setInterval(()=>void load(),300000);
+    return ()=>{controller.abort();window.clearInterval(interval);};
+  },[]);
+  if (!data && !error) return <p role="status" className="py-4 text-xs text-muted-foreground">Loading market news…</p>;
+  return <div className="mt-2"><p className="text-[11px] text-muted-foreground">{data?.source}{error && " · News refresh unavailable"}</p><ul className="divide-y divide-border">{data?.items.slice(0,4).map(item=><li key={item.url} className="py-2"><a href={item.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:text-info">{item.title}</a><p className="mt-1 text-xs text-muted-foreground">{item.domain}{item.seendate && ` · ${dateLabel(item.seendate)}`}</p></li>)}</ul>{!data?.items.length&&<p className="py-4 text-xs text-muted-foreground">{error?"Market news temporarily unavailable.":"No current stories available."}</p>}</div>;
+}
+
 function ForexNews({ topStories = false }: { topStories?: boolean }) {
   const [category, setCategory] = useState<Category>("Forex");
   const [range, setRange] = useState<TimeRange>("7 days");
@@ -35,14 +70,8 @@ function ForexNews({ topStories = false }: { topStories?: boolean }) {
     const load = async () => {
       setLoading(true); setError("");
       try {
-        const response = await fetch(`/api/forex-news?range=${timeRanges[range]}`);
-        if (!response.ok) throw new Error(`News service returned ${response.status}.`);
-        const data = await response.json() as { articles?: NewsItem[]; feeds?: {url: string; xml: string}[]; source: string };
-        const releases = (data.feeds || []).flatMap(feed => {
-          const doc = new DOMParser().parseFromString(feed.xml, "text/xml");
-          return Array.from(doc.querySelectorAll("item")).map(item => ({ title: item.querySelector("title")?.textContent || "", url: item.querySelector("link")?.textContent || "", domain: new URL(feed.url).hostname, seendate: "" , published: item.querySelector("pubDate")?.textContent || "" }));
-        });
-        if (active) { setSource(data.source); setItems((data.articles || releases.map(item => ({...item, seendate: item.published && Number.isFinite(Date.parse(item.published)) ? new Date(item.published).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "") : ""}))).filter((item) => item.title && item.url).slice(0, 10)); }
+        const data = await fetchNews(timeRanges[range]);
+        if (active) { setSource(data.source); setItems(data.items); }
       } catch (cause) { if (active) setError(cause instanceof Error ? cause.message : "Could not load market news."); }
       finally { if (active) setLoading(false); }
     };
@@ -86,12 +115,13 @@ function ForexNews({ topStories = false }: { topStories?: boolean }) {
 export function News() {
   const tabs = ["Forex News", "Top Stories", "Economic Calendar"] as const;
   const [selected, setSelected] = useState<typeof tabs[number]>("Forex News");
-  return <section className="min-w-0 space-y-4">
-    <div role="tablist" aria-label="News sections" className="flex overflow-x-auto rounded-md border border-border bg-card">
+  const swipe=useTabSwipe(tabs,selected,setSelected);
+  return <section className="tab-swipe-page min-w-0 space-y-4">
+    <div role="tablist" aria-label="News sections" className="mobile-tab-group swipe-tabs rounded-md border border-border bg-card">
       {tabs.map(tab => <button key={tab} role="tab" aria-selected={selected === tab} onClick={() => setSelected(tab)} className={cn("shrink-0 border-b-2 px-4 py-3 text-sm font-medium", selected === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}
     </div>
-    <div role="tabpanel" aria-label={selected}>
-      {selected === "Forex News" ? <ForexNews /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind={selected === "Top Stories" ? "stories" : "calendar"} /></div>}
+    <div {...swipe} className="news-tab-panel" role="tabpanel" aria-label={selected}>
+      {selected === "Forex News" ? <ForexNews /> : selected === "Top Stories" ? <ForexNews topStories /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind="calendar" /></div>}
     </div>
   </section>;
 }
