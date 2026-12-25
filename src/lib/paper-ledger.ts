@@ -1,4 +1,5 @@
-export type PaperFill = { side: "Buy" | "Sell"; quantity: number; price: number; time: string; fee?:number };
+export type PaperFill = { side: "Buy" | "Sell"; quantity: number; price: number; time: string; fee?:number;
+  orderId?:string; kind?:"Manual"|"Limit"|"Stop"; model?:"Close"|"Candle range"; referencePrice?:number; slippageBps?:number };
 export type PaperLedger = { cash: number; units: number; fills: PaperFill[] };
 export function createPaperLedger(capital: number): PaperLedger {
   if (!Number.isFinite(capital) || capital <= 0) throw Error("Virtual capital must be positive.");

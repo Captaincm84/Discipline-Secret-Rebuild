@@ -38,6 +38,8 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   const [selection,setSelection] = useState<ReturnType<typeof selectWalkForward> | null>(null);
   const [quantity,setQuantity] = useState("1");
   const [paperCosts,setPaperCosts]=useState(initialPaperCostFields);
+  const [journalSide,setJournalSide]=useState<"All"|"Buy"|"Sell">("All");
+  const journalFills=ledger.fills.filter(f=>journalSide==="All" || f.side===journalSide);
   const [paperError,setPaperError] = useState("");
   const [now,setNow] = useState(Date.now);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
@@ -57,7 +59,7 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
   function fill(side: "Buy" | "Sell") {
     try {
       if (ledger.fills.length >= 1000) throw Error("Journal limit reached. Export and reset the simulation before adding fills.");
-      const fill = withPaperCosts({side,quantity:Number(quantity),price:last.close,time:last.time},paperCostsFromFields(paperCosts));
+      const fill = withPaperCosts({side,quantity:Number(quantity),price:last.close,time:last.time,kind:"Manual",model:"Close"},paperCostsFromFields(paperCosts));
       const next = applyPaperFill(ledger,fill);
       checkPaperLimits(ledger,fill,10000,limits);
       checkPortfolioBuy(symbol,fill,{...workspace.paperLedgers,[symbol]:ledger},workspace.portfolioLimits || defaultPortfolioLimits);
@@ -70,7 +72,7 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
     catch(e) { setLimitMessage(e instanceof Error ? e.message : "Invalid limits."); }
   }
   function exportJournal() {
-    const url = URL.createObjectURL(new Blob([paperJournalCsv(symbol,ledger.fills)],{type:"text/csv;charset=utf-8"}));
+    const url = URL.createObjectURL(new Blob([paperJournalCsv(symbol,journalFills)],{type:"text/csv;charset=utf-8"}));
     const link = document.createElement("a"); link.href = url; link.download = `paper-journal-${symbol}.csv`; link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
@@ -133,14 +135,16 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
       {limitMessage && <p className="text-sm" role="status">{limitMessage}</p>}
       <p className="text-sm">Virtual cash {ledger.cash.toFixed(2)} · Units {ledger.units.toLocaleString(undefined,{maximumFractionDigits:8})} · Equity {(ledger.cash+ledger.units*last.close).toFixed(2)}</p>
       <div className="grid gap-2 sm:grid-cols-3">{[["Realized P&L",pnl.realized],["Unrealized P&L",pnl.unrealized],["Average entry",pnl.averageEntry]].map(([label,value])=><div key={label} className="rounded-md border border-border p-3 text-sm"><p className="text-muted-foreground">{label}</p><p className="font-medium">{Number(value).toFixed(4)}</p></div>)}</div>
-      <p className="text-xs text-muted-foreground">Weighted average entry, using the last loaded close. Excludes fees.</p>
+      <p className="text-xs text-muted-foreground">Weighted average entry includes configured fees. Unrealized P&L uses the last loaded close.</p>
       <label className="block text-sm">Units<input className={input} type="number" min="0" step="any" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
       <PaperCostInputs value={paperCosts} onChange={setPaperCosts}/>
       <p className="text-xs text-muted-foreground">Costs apply to new manual paper fills. Fees are in quote currency and included in P&L.</p>
       <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>fill("Buy")}>Paper buy</button><button className={button} onClick={()=>fill("Sell")}>Paper sell</button><button className="rounded-md border border-border px-4 py-2" onClick={exportJournal}>Export journal CSV</button><button className="rounded-md border border-border px-4 py-2" onClick={()=>setConfirmReset(true)}>Reset simulation</button></div>
       {confirmReset && <div className="text-sm space-x-2"><span>Reset this symbol’s saved virtual ledger?</span><button className="text-loss" onClick={()=>{update({paperLedgers:{...workspace.paperLedgers,[symbol]:createPaperLedger(10000)}});setConfirmReset(false);setPaperError("");}}>Confirm reset</button><button onClick={()=>setConfirmReset(false)}>Cancel</button></div>}
       {paperError && <p role="alert" className="text-sm text-loss">{paperError}</p>}
-      {ledger.fills.slice(-10).reverse().map((f,i)=><p key={i} className="text-sm border-t border-border pt-2">{f.side} · {f.quantity} units at {f.price} · Fee {(f.fee || 0).toFixed(4)}</p>)}
+      <label className="block text-sm">Journal filter<select className={input} value={journalSide} onChange={e=>setJournalSide(e.target.value as "All"|"Buy"|"Sell")}><option>All</option><option>Buy</option><option>Sell</option></select></label>
+      <p className="text-xs text-muted-foreground">{journalFills.length} fills · Fees {journalFills.reduce((sum,f)=>sum+(f.fee || 0),0).toFixed(4)} in quote currency. Export uses this filter.</p>
+      {journalFills.slice(-10).reverse().map((f,i)=><p key={i} className="text-sm border-t border-border pt-2">{f.kind || "Legacy"} · {f.side} · {f.quantity} units at {f.price} · Fee {(f.fee || 0).toFixed(4)}{f.model?" · "+f.model:""}</p>)}
     </section>
   </div>;
 }

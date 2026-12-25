@@ -3,7 +3,8 @@ import { checkPaperLimits, type PaperLimits } from "./paper-limits.ts";
 import type { Candle } from "./market-scanner.ts";
 import { withPaperCosts, zeroPaperCosts, type PaperCosts } from "./paper-costs.ts";
 
-export type PaperLimitOrder = { id: string; side: "Buy" | "Sell"; kind?: "Limit" | "Stop"; quantity: number; limit: number; placedAfter: string; status: "Pending" | "Filled" | "Cancelled"; filledAt?: string };
+export type PaperLimitOrder = { id: string; side: "Buy" | "Sell"; kind?: "Limit" | "Stop"; quantity: number; limit: number; placedAfter: string; status: "Pending" | "Filled" | "Cancelled"; filledAt?: string;
+  filledQuantity?:number; lastFillCandle?:string; lastIssue?:string };
 export type PaperFillModel = "Close" | "Candle range";
 
 export function simulatedOrderPrice(order:PaperLimitOrder,candle:Candle,model:PaperFillModel):number|null {
@@ -19,20 +20,28 @@ export function simulatedOrderPrice(order:PaperLimitOrder,candle:Candle,model:Pa
     (buy?Math.min(candle.open,level):Math.max(candle.open,level));
 }
 
-export function checkLimitOrders(orders: PaperLimitOrder[], ledger: PaperLedger, candle: Candle, limits: PaperLimits, capital: number, portfolioGuard?: (ledger:PaperLedger,fill:PaperFill)=>void, model:PaperFillModel="Close", costs:PaperCosts=zeroPaperCosts) {
+export function checkLimitOrders(orders: PaperLimitOrder[], ledger: PaperLedger, candle: Candle, limits: PaperLimits, capital: number, portfolioGuard?: (ledger:PaperLedger,fill:PaperFill)=>void, model:PaperFillModel="Close", costs:PaperCosts=zeroPaperCosts,maxFillQuantity?:number) {
+  if (maxFillQuantity!==undefined && (!Number.isFinite(maxFillQuantity) || maxFillQuantity<=0)) throw Error("Maximum fill quantity must be positive.");
   let next = ledger;
   const updated = orders.map(order => {
-    if (order.status !== "Pending" || Date.parse(candle.time) <= Date.parse(order.placedAfter)) return order;
+    const candleTime=Date.parse(candle.time), placed=Date.parse(order.placedAfter);
+    if (order.status !== "Pending" || !Number.isFinite(candleTime) || !Number.isFinite(placed) || candleTime<=placed || (order.lastFillCandle && candleTime<=Date.parse(order.lastFillCandle))) return order;
     if (next.fills.length >= 1000) return order;
-    const price=simulatedOrderPrice(order,candle,model);
+    const filled=order.filledQuantity || 0, remaining=order.quantity-filled;
+    if (!Number.isFinite(remaining) || remaining<=0) return order;
+    // A partially filled stop continues as a simulated market order.
+    const price=order.kind==="Stop" && filled>0 ? (model==="Close"?candle.close:candle.open) : simulatedOrderPrice(order,candle,model);
     if (price===null) return order;
     try {
-      const fill = withPaperCosts({side:order.side,quantity:order.quantity,price,time:candle.time},costs,order.kind==="Stop"?undefined:order.limit);
+      const quantity=Math.min(remaining,maxFillQuantity ?? remaining);
+      const fill = withPaperCosts({side:order.side,quantity,price,time:candle.time,orderId:order.id,kind:order.kind || "Limit",model},costs,order.kind==="Stop"?undefined:order.limit);
       checkPaperLimits(next,fill,capital,limits);
       portfolioGuard?.(next,fill);
       next = applyPaperFill(next,fill);
-      return {...order,status:"Filled" as const,filledAt:candle.time};
-    } catch { return order; }
+      const total=filled+quantity, complete=quantity===remaining || order.quantity-total<=order.quantity*1e-12;
+      return {...order,filledQuantity:complete?order.quantity:total,lastFillCandle:candle.time,lastIssue:undefined,
+        status:complete?"Filled" as const:"Pending" as const,filledAt:complete?candle.time:undefined};
+    } catch(e) { return {...order,lastIssue:e instanceof Error?e.message:"Paper fill blocked."}; }
   });
   return {orders:updated,ledger:next};
 }
