@@ -14,14 +14,23 @@ export function parseBinanceCandles(data: unknown, now = Date.now()): Candle[] {
   }).sort((a,b) => Date.parse(a.time) - Date.parse(b.time));
 }
 
-export async function loadCryptoWatchlist(interval: MarketInterval, signal?: AbortSignal): Promise<ScanResult[]> {
-  const results: ScanResult[] = [];
+export async function loadCryptoCandles(interval: MarketInterval, signal?: AbortSignal): Promise<Map<string, Candle[]>> {
+  const groups = new Map<string, Candle[]>();
   for (const symbol of cryptoSymbols) {
     const url = new URL("https://data-api.binance.vision/api/v3/klines");
     url.searchParams.set("symbol", symbol); url.searchParams.set("interval", interval); url.searchParams.set("limit", "100");
     const response = await fetch(url, { signal });
     if (!response.ok) throw Error(`Binance market data unavailable (${response.status}).`);
-    const result = scanCandles(symbol, parseBinanceCandles(await response.json()));
+    groups.set(symbol, parseBinanceCandles(await response.json()));
+  }
+  return groups;
+}
+
+export async function loadCryptoWatchlist(interval: MarketInterval, signal?: AbortSignal): Promise<ScanResult[]> {
+  const groups = await loadCryptoCandles(interval, signal);
+  const results: ScanResult[] = [];
+  for (const [symbol, candles] of groups) {
+    const result = scanCandles(symbol, candles);
     if (result) results.push(result);
   }
   return results.sort((a,b) => b.score - a.score);

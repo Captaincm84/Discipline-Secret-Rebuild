@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { parseMarketCsv, sampleMarketCsv, scanCandles, type ScanResult } from "@/lib/market-scanner";
-import { loadCryptoWatchlist, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
+import { parseMarketCsv, sampleMarketCsv, scanCandles, type Candle, type ScanResult } from "@/lib/market-scanner";
+import { loadCryptoCandles, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
+import { ChartAnalysisPanel } from "./ChartAnalysisPanel";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -8,22 +9,27 @@ export function MarketScanner() {
   const [error, setError] = useState("");
   const [interval, setInterval] = useState<MarketInterval>("1h");
   const [loading, setLoading] = useState(false);
+  const [groups, setGroups] = useState<Map<string, Candle[]>>(new Map());
+  const [selected, setSelected] = useState("");
+  function useCandles(data: Map<string, Candle[]>) {
+    const ranked = [...data].map(([symbol, rows]) => scanCandles(symbol, rows)).filter((r): r is ScanResult => r !== null).sort((a,b) => b.score-a.score);
+    setGroups(data); setResults(ranked); setSelected(ranked[0]?.symbol || "");
+    return ranked;
+  }
   async function loadCrypto() {
     setLoading(true); setError("");
     try {
-      const ranked = await loadCryptoWatchlist(interval);
-      setResults(ranked);
+      useCandles(await loadCryptoCandles(interval));
       setMessage(`Binance Spot · ${interval} · closed candles · loaded ${new Date().toLocaleTimeString()}`);
-    } catch (e) { setResults([]); setError(e instanceof Error ? e.message : "Market data request failed."); }
+    } catch (e) { useCandles(new Map()); setError(e instanceof Error ? e.message : "Market data request failed."); }
     finally { setLoading(false); }
   }
   function run(csv: string, source: string) {
     try {
       const groups = parseMarketCsv(csv);
-      const ranked = [...groups].map(([symbol, rows]) => scanCandles(symbol, rows)).filter((r): r is ScanResult => r !== null).sort((a,b) => b.score - a.score);
-      setResults(ranked); setError("");
+      const ranked = useCandles(groups); setError("");
       setMessage(`${source} · ${ranked.length} ranked symbols · ${groups.size - ranked.length} skipped (fewer than 21 candles).`);
-    } catch (e) { setResults([]); setError(e instanceof Error ? e.message : "Could not read CSV."); }
+    } catch (e) { useCandles(new Map()); setError(e instanceof Error ? e.message : "Could not read CSV."); }
   }
   return <div className="space-y-4">
     <section className="rounded-xl border border-border bg-card p-5 space-y-3">
@@ -44,6 +50,10 @@ export function MarketScanner() {
       <table className="w-full text-sm text-left tabular-nums"><thead><tr className="text-muted-foreground">{["Symbol","Close","EMA 20","RSI 14","ATR 14","Relative volume","Score / 100"].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead>
       <tbody>{results.map(r => <tr key={r.symbol} className="border-t border-border">{[r.symbol,r.close.toFixed(2),r.ema.toFixed(2),r.rsi.toFixed(1),r.atr.toFixed(2),`${r.relativeVolume.toFixed(2)}×`,r.score].map((v,i) => <td key={i} className="p-2 whitespace-nowrap">{v}</td>)}</tr>)}</tbody></table>
     </section>}
+    {selected && groups.has(selected) && <>
+      <label className="flex items-center gap-3 text-sm">Analyze symbol <select value={selected} onChange={e => setSelected(e.target.value)} className="rounded-md border border-border bg-card px-3 py-2">{results.map(r => <option key={r.symbol}>{r.symbol}</option>)}</select></label>
+      <ChartAnalysisPanel symbol={selected} candles={groups.get(selected)!} />
+    </>}
     <p className="text-xs text-muted-foreground">Score is a simple ranking heuristic using EMA distance, RSI and relative volume. It does not predict returns or place orders.</p>
   </div>;
 }

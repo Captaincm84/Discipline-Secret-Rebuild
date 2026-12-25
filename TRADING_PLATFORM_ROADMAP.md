@@ -5,7 +5,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | Phase | Status | Next work |
 |---|---|---|
 | 1 Market data and scanner | Historical CSV scanner, synthetic demo, on-demand Binance Spot candles and MT5 CSV exporter implemented | Add scheduled collection, persistent candles and freshness checks |
-| 2 Chart analysis | Pending | Add structure, levels, patterns and validated setup rules |
+| 2 Chart analysis | Candlestick chart, confirmed swing pivots, trend and nearby levels implemented | Add pattern detection, multi-timeframe analysis and validated setup rules |
 | 3 News and calendar | Pending | Select licensed data provider and add event and sentiment views |
 | 4 Five agents | Pending | Define outputs and combine analysis with mandatory risk checks |
 | 5 Backtesting and risk | Pending | Add candle-by-candle simulation, costs, position sizing and validation |
@@ -13,6 +13,8 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
 
 The scanner accepts `symbol,time,open,high,low,close,volume` CSV rows. It requires at least 21 candles per symbol. Its ranking is an illustrative heuristic and has not been validated as a trading signal. Demo candles are synthetic. No order execution is implemented.
+
+The chart panel uses two closed candles on each side to confirm a pivot. Trend compares the latest two confirmed highs and lows. Support and resistance are nearby historical pivots and can be absent when data is insufficient.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 
