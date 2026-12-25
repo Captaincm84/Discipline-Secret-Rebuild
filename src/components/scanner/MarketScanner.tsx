@@ -8,6 +8,7 @@ import { ResearchModules } from "./ResearchModules";
 import { PaperLimitOrders } from "./PaperLimitOrders";
 import { DataFreshness } from "./DataFreshness";
 import { DecisionPanel } from "./DecisionPanel";
+import { PortfolioRiskPanel } from "./PortfolioRiskPanel";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -83,6 +84,7 @@ export function MarketScanner() {
       <label className="flex items-center gap-3 text-sm">Analyze symbol <select value={selected} onChange={e => setSelected(e.target.value)} className="rounded-md border border-border bg-card px-3 py-2">{results.map(r => <option key={r.symbol}>{r.symbol}</option>)}</select></label>
       <ChartAnalysisPanel symbol={selected} candles={groups.get(selected)!} />
       <DataFreshness candles={groups.get(selected)!} crypto={loadedInterval !== null} auto={autoRefresh} onAuto={setAutoRefresh} refreshError={refreshError} />
+      <PortfolioRiskPanel key={selected + message} symbol={selected} candle={groups.get(selected)!.at(-1)!} />
       <DecisionPanel key={selected + message} symbol={selected} candles={groups.get(selected)!} />
       <AnalysisModules key={selected + message} symbol={selected} candles={groups.get(selected)!} />
       <BacktestPanel key={selected + message} symbol={selected} candles={groups.get(selected)!} />

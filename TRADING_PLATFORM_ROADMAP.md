@@ -8,7 +8,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | 2 Chart analysis | Candlesticks, swings, levels, basic patterns, timeframe comparison and BOS/CHoCH detection implemented | Add more chart patterns and validated setup rules |
 | 3 News and calendar | Manual event list, timezone-aware CSV import and high-impact time window implemented | Select licensed data provider and add automatic news and calendar feeds |
 | 4 Five agents | Rule-based five-review preview, EMA explanations, symbol-level paper risk check and saved decision journal implemented | Add independent live inputs and validated risk checks |
-| 5 Backtesting and risk | Virtual sizing, EMA backtest, 70/30 split, rolling holdouts, training-only EMA parameter selection and paper exposure/loss limits implemented | Add cross-symbol portfolio limits and more execution models |
+| 5 Backtesting and risk | Virtual sizing, backtests, validation, parameter selection, paper limits and optional cross-symbol gross exposure limits implemented | Add automated valuation marks and more execution models |
 | 6 Paper trading | Workspace-saved virtual ledger, CSV journal export and simulated limit orders implemented | Add richer fill models and detailed journal records |
 | 7 Dashboard and automation | Pending | Add operational views, scheduling, reports and monitoring |
 
@@ -21,6 +21,8 @@ The backtest uses closed-candle EMA crossover signals at the next open, fraction
 The research modules use manually entered session calendar/news events, independent 70/30 backtest segments and fixed-rule rolling holdout windows. Paper ledgers are saved per symbol to the account workspace and can be exported as CSV. Fills use the last loaded close. No live orders are sent. Workspace sync depends on the existing account service and browser connectivity.
 
 Optional Binance refresh runs every 60 seconds while the scanner page is open. Freshness estimates the candle interval from timestamps. Paper limit orders are checked manually against a later loaded closed candle and fill at that close when the limit is met and risk checks pass. Calendar CSV columns are `title,time,impact,kind`; timestamps must include a timezone, impact must be Low/Medium/High and kind News/Calendar.
+
+Cross-symbol paper limits use a user-defined account currency, capital base and manually dated quote-conversion marks. When enabled, missing marks or marks older than 24 hours block new buys. Exposure is gross position value; symbol cash balances remain separate. Changing account currency clears conversion marks for re-entry.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 

@@ -8,6 +8,7 @@ import { createPaperLedger } from "@/lib/paper-ledger";
 import { defaultPaperLimits } from "@/lib/paper-limits";
 import { previewPaperBuy } from "@/lib/portfolio-preview";
 import { decisionJournalCsv, type DecisionRecord } from "@/lib/decision-journal";
+import { checkPortfolioBuy, defaultPortfolioLimits } from "@/lib/portfolio-limits";
 
 export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Candle[] }) {
   const breaks = useMemo(()=>findStructureBreaks(candles).slice(-5).reverse(),[candles]);
@@ -17,6 +18,10 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
   const [quantity,setQuantity] = useState("0.001"), [journalMessage,setJournalMessage] = useState("");
   const {data:workspace,update} = useAccountWorkspace();
   const portfolio = previewPaperBuy(workspace.paperLedgers?.[symbol] || createPaperLedger(10000),candles.at(-1)!,Number(quantity),workspace.paperLimits || defaultPaperLimits);
+  if (portfolio.pass) {
+    try { const last=candles.at(-1)!; checkPortfolioBuy(symbol,{side:"Buy",quantity:Number(quantity),price:last.close,time:last.time},workspace.paperLedgers || {},workspace.portfolioLimits || defaultPortfolioLimits); }
+    catch(e) { portfolio.pass=false; portfolio.detail=e instanceof Error ? e.message : "Portfolio limit blocked this preview."; }
+  }
   const records = (workspace.decisionRecords || []).filter(r=>r.symbol===symbol);
   const rules={fast:Number(fast),slow:Number(slow)};
   const inputs: PreviewInputs = {news,riskPercent:Number(risk),maxRiskPercent:Number(maxRisk),portfolio:{pass:portfolio.pass,detail:portfolio.detail}};

@@ -7,6 +7,7 @@ import { checkPaperLimits, defaultPaperLimits, validatePaperLimits } from "@/lib
 import { paperJournalCsv } from "@/lib/paper-journal";
 import { walkForward, selectWalkForward } from "@/lib/strategy-validation";
 import { parseCalendarCsv } from "@/lib/calendar-csv";
+import { checkPortfolioBuy, defaultPortfolioLimits } from "@/lib/portfolio-limits";
 import type { Candle } from "@/lib/market-scanner";
 
 const card = "rounded-xl border border-border bg-card p-4 space-y-3";
@@ -53,6 +54,7 @@ export function ResearchModules({ symbol, candles }: { symbol: string; candles: 
       const fill = {side,quantity:Number(quantity),price:last.close,time:last.time};
       const next = applyPaperFill(ledger,fill);
       checkPaperLimits(ledger,fill,10000,limits);
+      checkPortfolioBuy(symbol,fill,{...workspace.paperLedgers,[symbol]:ledger},workspace.portfolioLimits || defaultPortfolioLimits);
       update({paperLedgers:{...workspace.paperLedgers,[symbol]:next}}); setPaperError("");
     }
     catch(e) { setPaperError(e instanceof Error ? e.message : "Invalid fill."); }

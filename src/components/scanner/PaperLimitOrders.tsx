@@ -4,6 +4,7 @@ import { checkLimitOrders, type PaperLimitOrder } from "@/lib/paper-limit-orders
 import { createPaperLedger } from "@/lib/paper-ledger";
 import { defaultPaperLimits } from "@/lib/paper-limits";
 import type { Candle } from "@/lib/market-scanner";
+import { checkPortfolioBuy, defaultPortfolioLimits } from "@/lib/portfolio-limits";
 
 export function PaperLimitOrders({ symbol, candle }: { symbol: string; candle: Candle }) {
   const {data,update} = useAccountWorkspace();
@@ -19,7 +20,8 @@ export function PaperLimitOrders({ symbol, candle }: { symbol: string; candle: C
     update({paperLimitOrders:{...data.paperLimitOrders,[symbol]:[...orders,order]}}); setMessage("Paper order queued.");
   }
   function check() {
-    const result = checkLimitOrders(orders,data.paperLedgers?.[symbol] || createPaperLedger(10000),candle,data.paperLimits || defaultPaperLimits,10000);
+    const result = checkLimitOrders(orders,data.paperLedgers?.[symbol] || createPaperLedger(10000),candle,data.paperLimits || defaultPaperLimits,10000,
+      (ledger,fill)=>checkPortfolioBuy(symbol,fill,{...data.paperLedgers,[symbol]:ledger},data.portfolioLimits || defaultPortfolioLimits));
     const count = result.orders.filter((o,i)=>o.status === "Filled" && orders[i].status === "Pending").length;
     update({paperLimitOrders:{...data.paperLimitOrders,[symbol]:result.orders},paperLedgers:{...data.paperLedgers,[symbol]:result.ledger}});
     setMessage(`${count} paper orders filled on the latest loaded close.`);
