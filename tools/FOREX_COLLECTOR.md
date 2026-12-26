@@ -19,3 +19,16 @@ For a background process started in this session, the PID and logs are under `.m
 ## Broker source separation
 
 New candles are stored by MT5 server, exact broker symbol, timeframe and timestamp. Each requested symbol and timeframe exports only its most recently collected source. Existing legacy rows remain in the database but are not included in the new export. Run `once` successfully to populate the new tables. A failed symbol prevents automatic replacement of that timeframe's CSV. Source names and candles remain local.
+
+## Historical backfill
+
+From the project folder, with MT5 available:
+
+```powershell
+py tools/forex_collector.py backfill --days 90 --chunk-days 7
+py tools/forex_collector.py coverage
+```
+
+Backfill requests UTC ranges in chunks for the selected symbols and timeframes. Use `--symbols` and `--frames` to narrow the request. Only closed candles are saved. Repeated requests update matching timestamps. Coverage reports the first and last stored candle openings and the count for each active series. Broker history limits and market closures can reduce coverage. A successful response does not guarantee a complete trading calendar. Check coverage before testing.
+
+The generated CSVs may include the full stored history. The scanner accepts up to 100,000 rows per file. Broker data remains local and is not deployed.

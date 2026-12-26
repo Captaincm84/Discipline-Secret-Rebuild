@@ -1,10 +1,11 @@
 import csv
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from tools.forex_collector import collect_once, export_csv, normalize_rates, open_store, resolve_symbol
+from tools.forex_collector import backfill, collect_once, coverage, export_csv, normalize_rates, open_store, resolve_symbol
 
 
 def rates():
@@ -36,6 +37,54 @@ class FakeMt5:
 
 
 class ForexCollectorTest(unittest.TestCase):
+    def test_backfill_chunks_deduplicates_and_excludes_open_candles(self):
+        now = datetime(2026, 12, 26, tzinfo=timezone.utc)
+
+        class HistoryMt5(FakeMt5):
+            calls = 0
+
+            def copy_rates_range(self, symbol, frame, start, end):
+                self.calls += 1
+                rows = []
+                stamp = start
+                while stamp <= end:
+                    rows.append({"time": int(stamp.timestamp()), "open": 10, "high": 12,
+                                 "low": 9, "close": 11, "tick_volume": 5})
+                    stamp += timedelta(hours=1)
+                return rows
+
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as folder:
+            db = open_store(Path(folder) / "forex.sqlite")
+            try:
+                mt5 = HistoryMt5()
+                for _ in range(2):
+                    result = backfill(db, mt5, ["EURUSD"], ["1h"], 3, 1, now)
+                    self.assertEqual(result[0]["count"], 72)
+                self.assertEqual(mt5.calls, 6)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM forex_candles").fetchone()[0], 72)
+                report = coverage(db)
+                self.assertEqual(report[0]["count"], 72)
+                self.assertLess(report[0]["first"], report[0]["last"])
+                self.assertTrue(mt5.stopped)
+            finally:
+                db.close()
+
+    def test_failed_backfill_keeps_existing_series(self):
+        class FailedHistory(FakeMt5):
+            def copy_rates_range(self, symbol, frame, start, end):
+                return None
+
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as folder:
+            db = open_store(Path(folder) / "forex.sqlite")
+            try:
+                collect_once(db, FakeMt5(), ["EURUSD"], ["1h"], 100, 100000000)
+                result = backfill(db, FailedHistory(), ["EURUSD"], ["1h"], 3, 1)
+                self.assertIn("error", result[0])
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM forex_candles").fetchone()[0], 25)
+                self.assertEqual(db.execute("SELECT source FROM forex_series").fetchone()[0], "Broker-A")
+            finally:
+                db.close()
+
     def test_broker_suffix_and_ambiguity(self):
         class Broker:
             names = ["EURUSDm"]
