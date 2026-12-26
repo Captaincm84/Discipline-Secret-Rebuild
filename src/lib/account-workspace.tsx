@@ -6,12 +6,14 @@ import type { PaperLimitOrder } from "./paper-limit-orders";
 import type { DecisionRecord } from "./decision-journal";
 import type { PortfolioLimits } from "./portfolio-limits";
 import type { MarketEvent } from "./market-events";
+import type { ForwardEvaluation } from "./forward-evaluation";
 
 type Workspace = {
   paperLedgers?: Record<string, PaperLedger>;
   paperLimits?: PaperLimits;
   paperLimitOrders?: Record<string, PaperLimitOrder[]>;
   decisionRecords?: DecisionRecord[];
+  forwardEvaluations?: Record<string,ForwardEvaluation>;
   portfolioLimits?: PortfolioLimits;
   marketEvents?: MarketEvent[];
   source?: "manual" | "mt5";

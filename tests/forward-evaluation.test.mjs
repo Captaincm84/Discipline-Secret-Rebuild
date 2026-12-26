@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluateForward, forwardKey } from '../src/lib/forward-evaluation.ts';
+
+const hour=3600000, base=Date.UTC(2026,0,1,10);
+const iso=t=>new Date(t).toISOString();
+const record={id:'a',symbol:'BTCUSDT',decision:'Review long setup',candleTime:iso(base),savedAt:iso(base+hour+1000),referencePrice:100,intervalMs:hour};
+const candles=Array.from({length:6},(_,i)=>({time:iso(base+i*hour),open:100+i,high:102+i,low:98+i,close:101+i,volume:1}));
+
+test('forward windows use only full candles after the decision and wait for closure',()=>{
+  assert.equal(evaluateForward(record,candles,hour,3,base+5*hour-1).status,'Waiting');
+  const result=evaluateForward(record,candles,hour,3,base+5*hour);
+  assert.equal(result.status,'Ready');
+  assert.equal(result.result.windowStart,iso(base+2*hour));
+  assert.equal(result.result.windowEnd,iso(base+5*hour));
+  assert.ok(Math.abs(result.result.returnPercent-5)<1e-9);
+  assert.equal(forwardKey('a',3),'a:3');
+});
+
+test('missing, duplicate, legacy and skipped snapshots do not produce results',()=>{
+  const now=base+6*hour;
+  assert.equal(evaluateForward(record,candles.filter((_,i)=>i!==3),hour,3,now).status,'Missing history');
+  assert.equal(evaluateForward(record,[...candles,candles[3]],hour,3,now).status,'Missing history');
+  assert.equal(evaluateForward(record,candles,hour/2,3,now).status,'Missing history');
+  assert.equal(evaluateForward({...record,referencePrice:undefined},candles,hour,3,now).status,'Legacy snapshot');
+  assert.equal(evaluateForward({...record,decision:'No trade / wait'},candles,hour,3,now).status,'Skipped');
+  assert.throws(()=>evaluateForward(record,candles,hour,2,now));
+});
