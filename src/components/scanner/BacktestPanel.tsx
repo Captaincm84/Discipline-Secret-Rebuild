@@ -5,6 +5,7 @@ import type { Candle } from "@/lib/market-scanner";
 import { EquityCurve } from "./EquityCurve";
 import { validateBreakouts } from "@/lib/setup-validation";
 import { CurrencyConverter } from "./CurrencyConverter";
+import { HistoricalCurrencyPanel } from "./HistoricalCurrencyPanel";
 
 const fields: [keyof BacktestOptions, string][] = [["fast","Fast EMA period"],["slow","Slow EMA period"],["capital","Virtual capital"],["feeBps","Fee per side (bps)"],["slippageBps","Slippage per side (bps)"],["spreadBps","Full spread (bps)"]];
 
@@ -62,6 +63,7 @@ export function BacktestPanel({ symbol, candles }: { symbol: string; candles: Ca
       <p className="text-xs text-muted-foreground">Uses available virtual cash, fractional units and per-side costs. Open positions close at the final candle close. Drawdown uses candle-close equity. Results are in quote currency and do not predict future returns.</p>
     </section>}
     {result && <>
+      <HistoricalCurrencyPanel points={result.equityCurve} initialFrom={symbol.endsWith("USDT")?"USDT":/^[A-Z]{6}$/.test(symbol)?symbol.slice(-3):""}/>
       <p className="text-xs text-muted-foreground">Convert final capital at a single reference or manual rate. Confirm the quote currency below. This is not historical currency-adjusted performance.</p>
       <CurrencyConverter amount={result.finalCapital} initialFrom={symbol.endsWith("USDT")?"USDT":/^[A-Z]{6}$/.test(symbol)?symbol.slice(-3):"USD"}/>
     </>}

@@ -8,7 +8,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and chronological breakout observations implemented | Evaluate on larger unseen historical datasets |
 | 3 News and calendar | News page with Forex News, Top Stories and TradingView calendar; workspace event list, CSV/ICS import and official Fed headlines implemented | Evaluate a permitted structured calendar feed if automatic risk integration is needed; the TradingView calendar is display-only |
 | 4 Five agents | Rule-based five-review preview, candle quality/freshness, planned stop risk with optional fee/spread/slippage/gap stress, portfolio limits, timed manual news review and saved decision journal implemented | Add broader independent calendar inputs and validate risk assumptions |
-| 5 Backtesting and risk | Virtual sizing, backtests, validation, paper limits, cross-symbol exposure, ECB reference conversion and spread/cost breakdown implemented | Add historical currency conversion and richer execution models |
+| 5 Backtesting and risk | Virtual sizing, backtests, validation, paper limits, cross-symbol exposure, ECB reference conversion, daily historical ECB conversion and spread/cost breakdown implemented | Add richer execution models |
 | 6 Paper trading | Workspace-saved virtual ledger, detailed CSV journal, simulated limit/stop orders, partial fills, costs and forward decision observations implemented | Add liquidity-aware execution and longer forward paper evaluation |
 | 7 Dashboard and automation | Operational dashboard, market quality monitoring and downloadable snapshots implemented | Add scheduled reports and unattended notifications |
 
@@ -52,7 +52,7 @@ Daily market reports can be scheduled in Supabase using the optional daily repor
 
 The decision preview checks candle freshness and quality, estimated long-stop risk against the entered budget, and paper portfolio limits. A manual clear-news review expires after 30 minutes; saved high-impact events override it. Stop risk can include user-entered fees, spread, slippage and an adverse gap assumption. These default to zero and cannot predict actual fills. The five reviews are deterministic rules and do not place orders.
 
-The currency converter uses daily ECB reference rates for supported fiat currencies. USDT requires a manual rate. Backtest conversion uses one reference or manual rate for display, without historical FX revaluation. Backtest spread is split between entry and exit and reported alongside fees and slippage.
+The currency converter uses daily ECB reference rates for supported fiat currencies. USDT requires a manual rate. Backtest equity can be converted using the last ECB reference date before each UTC day from the latest 90-day history feed. Missing rates or rates older than seven days block the conversion. This remains indicative, excludes conversion execution costs and only covers the sampled equity curve. Backtest spread is split between entry and exit and reported alongside fees and slippage.
 
 Paper orders support an optional maximum quantity per order per candle. Rechecking the same candle cannot fill the same order again. A partially filled stop continues at the next checked candle's open or close, according to the selected model. Journal exports include order type, model, reference price, effective slippage and quote-currency fees when available. Liquidity and intrabar timing are not modeled.
 
