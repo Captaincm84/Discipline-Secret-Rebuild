@@ -5,7 +5,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 | Phase | Status | Next work |
 |---|---|---|
 | 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, local scheduled Forex collector with broker-separated storage and historical backfill/coverage reporting, quality checks, shared crypto candles and sync monitor implemented | Verify longer historical coverage and evaluate permitted hosted Forex delivery |
-| 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and chronological breakout observations implemented | Evaluate on larger unseen historical datasets |
+| 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and non-overlapping chronological breakout observations on up to 10,000 candles implemented | Evaluate on larger unseen historical datasets |
 | 3 News and calendar | News page with Forex News, Top Stories and TradingView calendar; workspace event list, CSV/ICS import and official Fed headlines implemented | Find a hosted-accessible structured calendar feed for risk integration; TradingView calendar is display-only |
 | 4 Five agents | Rule-based five-review preview, candle quality/freshness, planned stop risk with optional fee/spread/slippage/gap stress, portfolio limits, timed manual news review and saved decision journal implemented | Add broader independent calendar inputs and validate risk assumptions |
 | 5 Backtesting and risk | Virtual sizing, backtests, validation, paper limits, cross-symbol exposure, ECB reference conversion, daily historical ECB conversion and spread/cost breakdown implemented | Add richer execution models |
@@ -46,7 +46,7 @@ Before relying on a strategy, validate it on unseen data and run a forward paper
 
 Chart setup checks compare the latest close with pivots confirmed on earlier candles. The optional candle-range paper fill model uses high and low to detect triggers and the opening price for gaps. Intracandle ordering and liquidity remain unmodeled.
 
-Breakout validation compares directional forward close changes in chronological segments, using at most 2,000 candles. It does not estimate executable returns. Paper fills can include configurable quote-currency fees and adverse slippage, with limit prices respected. The operational snapshot exports aggregate workspace counts and the latest shared candle health report. Daily reports can be scheduled in Supabase.
+Breakout validation compares non-overlapping directional forward close changes in chronological segments, using at most 10,000 candles and 1–60 candle horizons. It does not estimate executable returns. Paper fills can include configurable quote-currency fees and adverse slippage, with limit prices respected. The operational snapshot exports aggregate workspace counts and the latest shared candle health report. Daily reports can be scheduled in Supabase.
 
 Daily market reports can be scheduled in Supabase using the optional daily report SQL. The Federal Reserve monetary-policy RSS is refreshed while the scanner is open. Calendar ICS import supports timed, timezone-aware, non-recurring events; review imported times and impact. BLS documents an automatically updated ICS calendar, but direct feed requests returned HTTP 403 from the available environment. Import its downloaded ICS file manually. No automatic BLS-to-risk integration is configured. The News page TradingView calendar remains an embedded display.
 
