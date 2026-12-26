@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAccountWorkspace } from "@/lib/account-workspace";
-import { checkLimitOrders, type PaperLimitOrder, type PaperFillModel } from "@/lib/paper-limit-orders";
+import { candleVolumeCap, checkLimitOrders, type PaperLimitOrder, type PaperFillModel } from "@/lib/paper-limit-orders";
 import { createPaperLedger } from "@/lib/paper-ledger";
 import { defaultPaperLimits } from "@/lib/paper-limits";
 import type { Candle } from "@/lib/market-scanner";
@@ -15,6 +15,7 @@ export function PaperLimitOrders({ symbol, candle }: { symbol: string; candle: C
   const [model,setModel] = useState<PaperFillModel>("Close");
   const [costs,setCosts]=useState(initialPaperCostFields);
   const [maxFill,setMaxFill]=useState("");
+  const [participation,setParticipation]=useState("");
   const [quantity,setQuantity] = useState("1"), [limit,setLimit] = useState(String(candle.close));
   const [message,setMessage] = useState("");
   const input = "w-full rounded-md border border-border bg-background px-3 py-2";
@@ -28,9 +29,11 @@ export function PaperLimitOrders({ symbol, candle }: { symbol: string; candle: C
     try {
     const parsed=paperCostsFromFields(costs);
     const cap=maxFill.trim()?Number(maxFill):undefined;
+    const participationPercent=participation.trim()?Number(participation):undefined;
+    const volumeCap=participationPercent===undefined?undefined:candleVolumeCap(candle.volume,participationPercent);
     const ledger=data.paperLedgers?.[symbol] || createPaperLedger(10000);
     const result = checkLimitOrders(orders,ledger,candle,data.paperLimits || defaultPaperLimits,10000,
-      (ledger,fill)=>checkPortfolioBuy(symbol,fill,{...data.paperLedgers,[symbol]:ledger},data.portfolioLimits || defaultPortfolioLimits),model,parsed,cap);
+      (ledger,fill)=>checkPortfolioBuy(symbol,fill,{...data.paperLedgers,[symbol]:ledger},data.portfolioLimits || defaultPortfolioLimits),model,parsed,cap,volumeCap,participationPercent);
     const count=result.ledger.fills.length-ledger.fills.length;
     update({paperLimitOrders:{...data.paperLimitOrders,[symbol]:result.orders},paperLedgers:{...data.paperLedgers,[symbol]:result.ledger}});
     setMessage(`${count} paper fills recorded using the ${model} model.`);
@@ -46,6 +49,8 @@ export function PaperLimitOrders({ symbol, candle }: { symbol: string; candle: C
     <p className="text-xs text-muted-foreground">Candle range uses high/low to detect a trigger and the open for gaps. Intracandle order and liquidity are unknown. Fill times use the candle timestamp.</p>
     <PaperCostInputs value={costs} onChange={setCosts}/>
     <label className="block text-sm">Maximum units per order per candle (optional)<input className={input} type="number" min="0" step="any" placeholder="Unlimited" value={maxFill} onChange={e=>setMaxFill(e.target.value)}/></label>
+    <label className="block text-sm">Maximum share of this candle's volume (optional, %)<input className={input} type="number" min="0.01" max="100" step="any" placeholder="No volume cap" value={participation} onChange={e=>setParticipation(e.target.value)}/></label>
+    <p className="text-xs text-muted-foreground">When enabled, all paper orders together can fill up to this share of the current candle's volume. Use only when volume is reported in asset units. MT5 Forex volume is often tick count, so this cap may not represent traded quantity.</p>
     <p className="text-xs text-muted-foreground">Partial fills continue on later candles. A triggered stop remainder uses the next candle's open or close, depending on the model.</p>
     <p className="text-xs text-muted-foreground">Costs apply when checking orders. Limit prices cap adverse slippage.</p>
     <div className="grid gap-2 sm:grid-cols-4"><label className="text-sm">Order type<select className={input} value={kind} onChange={e=>setKind(e.target.value as "Limit"|"Stop")}><option>Limit</option><option>Stop</option></select></label>
