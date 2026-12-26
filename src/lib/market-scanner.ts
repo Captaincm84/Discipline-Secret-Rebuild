@@ -1,18 +1,22 @@
+import { parseMarketRows } from "./market-csv.ts";
+
 export type Candle = { time: string; open: number; high: number; low: number; close: number; volume: number };
 export type ScanResult = { symbol: string; close: number; ema: number; rsi: number; atr: number; relativeVolume: number; score: number };
 
 export function parseMarketCsv(input: string): Map<string, Candle[]> {
-  const lines = input.replace(/^\uFEFF/, "").trim().split(/\r?\n/).filter(Boolean);
-  const headers = (lines.shift() || "").split(",").map(s => s.trim().toLowerCase());
+  const lines = parseMarketRows(input);
+  const headers = (lines.shift() || []).map(s => s.trim().toLowerCase());
   const required = ["symbol", "time", "open", "high", "low", "close", "volume"];
   if (required.some(h => !headers.includes(h))) throw Error("CSV needs symbol,time,open,high,low,close,volume columns.");
   if (!lines.length || lines.length > 100000) throw Error("Provide 1 to 100,000 candle rows.");
   const groups = new Map<string, Candle[]>();
-  lines.forEach((line, index) => {
-    const cells = line.split(",").map(s => s.trim());
+  lines.forEach((cells, index) => {
     const get = (h: string) => cells[headers.indexOf(h)] || "";
     const symbol = get("symbol").toUpperCase(), time = get("time");
-    const [open, high, low, close, volume] = required.slice(2).map(h => get(h) ? Number(get(h)) : NaN);
+    const [open, high, low, close, volume] = required.slice(2).map(h => {
+      const value=get(h);
+      return value?Number(/^[+-]?\d+,\d+$/.test(value)?value.replace(",","."):value):NaN;
+    });
     if (!symbol || !Number.isFinite(Date.parse(time)) || ![open, high, low, close, volume].every(Number.isFinite) || low <= 0 || high < Math.max(open, close) || low > Math.min(open, close) || volume < 0)
       throw Error(`Invalid candle on row ${index + 2}.`);
     const rows = groups.get(symbol) || [];

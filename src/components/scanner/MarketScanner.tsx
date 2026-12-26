@@ -15,6 +15,7 @@ import { MarketSyncMonitor, type Report } from "./MarketSyncMonitor";
 import { DailyMarketReports } from "./DailyMarketReports";
 import { OfficialMarketNews } from "./OfficialMarketNews";
 import { CurrencyConverter } from "./CurrencyConverter";
+import { readMarketCsvFile } from "@/lib/market-csv";
 
 export function MarketScanner() {
   const [results, setResults] = useState<ScanResult[]>([]);
@@ -76,7 +77,7 @@ export function MarketScanner() {
         <select aria-label="Crypto timeframe" value={interval} disabled={loading} onChange={e => setInterval(e.target.value as MarketInterval)} className="rounded-md border border-border bg-card px-3 py-2">{marketIntervals.map(i => <option key={i} value={i}>{i}</option>)}</select>
         <button disabled={loading} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" onClick={loadCrypto}>{loading ? "Loading…" : "Load Binance crypto"}</button>
         <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground" onClick={() => run(sampleMarketCsv(), "Synthetic demo")}>Load demo</button>
-        <label className="rounded-md border border-border px-4 py-2 cursor-pointer">Upload CSV<input className="sr-only" type="file" accept=".csv,text/csv" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { run(await file.text(), file.name); } catch { setError("Could not read file."); } e.target.value = ""; } }} /></label>
+        <label className="rounded-md border border-border px-4 py-2 cursor-pointer">Upload CSV<input className="sr-only" type="file" accept=".csv,.tsv,.txt,text/csv" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { run(await readMarketCsvFile(file), file.name); } catch { setError("Could not read file."); } e.target.value = ""; } }} /></label>
       </div>
       <p className="text-xs text-muted-foreground">Columns: symbol,time,open,high,low,close,volume. Use at least 21 candles per symbol and one consistent timeframe.</p>
       <details className="text-sm">
