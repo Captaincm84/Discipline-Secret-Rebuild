@@ -4,9 +4,10 @@ import type { Candle } from "./market-scanner.ts";
 export type ForwardEvaluation={decisionId:string;symbol:string;horizon:number;evaluatedAt:string;windowStart:string;windowEnd:string;
   referencePrice:number;endPrice:number;returnPercent:number;favorablePercent:number;adversePercent:number};
 export type ForwardCheck={status:"Ready";result:ForwardEvaluation}|{status:"Waiting"|"Missing history"|"Legacy snapshot"|"Skipped"};
+export const FORWARD_HORIZONS=[1,3,5,10,20,30,60] as const;
 
 export function evaluateForward(record:DecisionRecord,candles:Candle[],intervalMs:number,horizon:number,now=Date.now()):ForwardCheck {
-  if (![1,3,5,10].includes(horizon)) throw Error("Use a supported forward horizon.");
+  if (!(FORWARD_HORIZONS as readonly number[]).includes(horizon)) throw Error("Use a supported forward horizon.");
   if (record.decision!=="Review long setup") return {status:"Skipped"};
   const saved=Date.parse(record.savedAt), anchor=Date.parse(record.candleTime), price=record.referencePrice;
   if (!Number.isFinite(saved) || !Number.isFinite(anchor) || !price || !Number.isFinite(price) || price<=0 ||
