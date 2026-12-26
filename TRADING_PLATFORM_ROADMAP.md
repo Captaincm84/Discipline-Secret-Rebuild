@@ -4,7 +4,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, quality checks, local SQLite collector, shared Supabase candles and sync monitor implemented | Expand historical coverage and licensed Forex collection |
+| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, local scheduled Forex collector, quality checks, shared crypto candles and sync monitor implemented | Expand historical coverage and evaluate permitted hosted Forex delivery |
 | 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and chronological breakout observations implemented | Evaluate on larger unseen historical datasets |
 | 3 News and calendar | Workspace event list, CSV and timezone-aware ICS import, high-impact window and official Federal Reserve monetary-policy headlines implemented | Add a permitted automatic economic calendar provider and broader news coverage |
 | 4 Five agents | Rule-based five-review preview, candle quality/freshness, planned stop risk, portfolio limits, timed manual news review and saved decision journal implemented | Add broader independent calendar inputs and validate risk assumptions |
@@ -36,7 +36,9 @@ Production candle requests use a Vercel API route with a temporary cache. Fresh 
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
 
-For Forex on Windows, use an existing MT5 terminal with the desired symbols available and the MetaTrader5 Python package installed. From the project folder run `python tools/export_forex_candles.py --timeframe 1h --symbols EURUSD GBPUSD USDJPY --output forex-candles.csv`, then upload that CSV in Market Scanner. Broker symbol names may have suffixes. Forex volume is tick volume. A continuously running Forex feed is still pending.
+For Forex on Windows, use an existing MT5 terminal with the desired symbols available and the MetaTrader5 Python package installed. The one-shot exporter remains available through `python tools/export_forex_candles.py`. Broker symbol names may have suffixes. Forex volume is tick volume. Hosted Forex delivery is not configured.
+
+The local scheduled collector is documented in `tools/FOREX_COLLECTOR.md`. It stores closed candles in local SQLite and refreshes scanner CSV files. Broker data remains local; hosted delivery requires a permitted data source and separate integration.
 
 NSE is deferred. Its official real-time feed is offered by subscription. Check data licensing and broker plans before adding it.
 

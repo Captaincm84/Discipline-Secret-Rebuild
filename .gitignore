@@ -1,5 +1,7 @@
 node_modules/
 .market-data/
+__pycache__/
+*.pyc
 dist/
 .env
 .env.*

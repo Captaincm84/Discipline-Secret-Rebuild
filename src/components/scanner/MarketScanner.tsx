@@ -79,6 +79,10 @@ export function MarketScanner() {
         <label className="rounded-md border border-border px-4 py-2 cursor-pointer">Upload CSV<input className="sr-only" type="file" accept=".csv,text/csv" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { run(await file.text(), file.name); } catch { setError("Could not read file."); } e.target.value = ""; } }} /></label>
       </div>
       <p className="text-xs text-muted-foreground">Columns: symbol,time,open,high,low,close,volume. Use at least 21 candles per symbol and one consistent timeframe.</p>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground">Load local MT5 Forex candles</summary>
+        <p className="mt-2 text-xs text-muted-foreground">Run the local Forex collector on your Windows computer. It creates CSV files in <code>.market-data/forex/</code>, such as <code>forex-1h.csv</code>. Use Upload CSV above and select the matching file. The hosted website cannot read your local folder automatically.</p>
+      </details>
       <p className="text-sm" role="status">{message}</p>
       {error && <p role="alert" className="text-loss">{error}</p>}
     </section>
