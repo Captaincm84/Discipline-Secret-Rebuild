@@ -15,3 +15,7 @@ py tools/forex_collector.py run
 CSV files are regenerated under `.market-data/forex/`. Upload the matching file, for example `forex-1h.csv`, using Market Scanner → Upload CSV. Tick volume is used. The local database is `.market-data/forex.sqlite`. Both are excluded from Git. The website cannot directly read local files.
 
 For a background process started in this session, the PID and logs are under `.market-data/forex-collector.*`. Check the process identity before stopping it. The collector does not start automatically after Windows restarts. Review broker data terms before sharing exported candles.
+
+## Broker source separation
+
+New candles are stored by MT5 server, exact broker symbol, timeframe and timestamp. Each requested symbol and timeframe exports only its most recently collected source. Existing legacy rows remain in the database but are not included in the new export. Run `once` successfully to populate the new tables. A failed symbol prevents automatic replacement of that timeframe's CSV. Source names and candles remain local.

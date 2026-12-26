@@ -19,6 +19,9 @@ class FakeMt5:
     def initialize(self, timeout=5000):
         return True
 
+    def account_info(self):
+        return SimpleNamespace(server="Broker-A")
+
     def symbol_info(self, symbol):
         return SimpleNamespace(name=symbol, visible=True)
 
@@ -67,13 +70,36 @@ class ForexCollectorTest(unittest.TestCase):
                     result = collect_once(db, mt5, ["EURUSD", "MISSING"], ["1h"], 100, 100000000)
                 self.assertTrue(mt5.stopped)
                 self.assertIn("error", result[1])
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM candles").fetchone()[0], 25)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM forex_candles").fetchone()[0], 25)
                 output = Path(folder) / "forex.csv"
                 export_csv(db, "1h", output, ["EURUSD"])
                 with output.open(encoding="utf-8", newline="") as stream:
                     rows = list(csv.DictReader(stream))
                 self.assertEqual(len(rows), 25)
                 self.assertEqual(rows[0]["symbol"], "EURUSD")
+            finally:
+                db.close()
+
+    def test_broker_sources_do_not_mix_in_exports(self):
+        class OtherBroker(FakeMt5):
+            def account_info(self):
+                return SimpleNamespace(server="Broker-B")
+
+            def copy_rates_from_pos(self, symbol, frame, pos, count):
+                return [{**r, "open": 20, "high": 22, "low": 19, "close": 21} for r in rates()]
+
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as folder:
+            db = open_store(Path(folder) / "forex.sqlite")
+            try:
+                collect_once(db, FakeMt5(), ["EURUSD"], ["1h"], 100, 100000000)
+                collect_once(db, OtherBroker(), ["EURUSD"], ["1h"], 100, 100000000)
+                output = Path(folder) / "export.csv"
+                export_csv(db, "1h", output, ["EURUSD"])
+                with output.open(encoding="utf-8", newline="") as stream:
+                    rows = list(csv.DictReader(stream))
+                self.assertEqual(len(rows), 25)
+                self.assertEqual({float(r["close"]) for r in rows}, {21})
+                self.assertEqual(db.execute("SELECT COUNT(DISTINCT source) FROM forex_candles").fetchone()[0], 2)
             finally:
                 db.close()
 

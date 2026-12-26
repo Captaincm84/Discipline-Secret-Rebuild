@@ -44,6 +44,13 @@ def open_store(path):
       CREATE TABLE IF NOT EXISTS collection_runs (
         id INTEGER PRIMARY KEY, finished_at TEXT NOT NULL, symbol TEXT NOT NULL,
         interval TEXT NOT NULL, rows_written INTEGER NOT NULL, error TEXT);
+      CREATE TABLE IF NOT EXISTS forex_candles (
+        source TEXT NOT NULL, broker_symbol TEXT NOT NULL, interval TEXT NOT NULL, open_time INTEGER NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL,
+        PRIMARY KEY(source,broker_symbol,interval,open_time));
+      CREATE TABLE IF NOT EXISTS forex_series (
+        symbol TEXT NOT NULL, interval TEXT NOT NULL, source TEXT NOT NULL, broker_symbol TEXT NOT NULL,
+        PRIMARY KEY(symbol,interval));
     """)
     return db
 
@@ -68,6 +75,10 @@ def collect_once(db, mt5, symbols, frames, count, now_ms=None):
     if not mt5.initialize(timeout=5000):
         raise RuntimeError(f"MT5 terminal unavailable: {mt5.last_error()}")
     try:
+        account = mt5.account_info()
+        if account is None or not account.server:
+            raise RuntimeError("MT5 broker source unavailable.")
+        source = account.server
         for symbol in symbols:
             for frame in frames:
                 try:
@@ -80,11 +91,15 @@ def collect_once(db, mt5, symbols, frames, count, now_ms=None):
                     if len(rows) < 21:
                         raise ValueError("Fewer than 21 closed candles available.")
                     with db:
-                        db.executemany("""INSERT INTO candles VALUES (?,?,?,?,?,?,?,?)
-                          ON CONFLICT(symbol,interval,open_time) DO UPDATE SET
+                        db.executemany("""INSERT INTO forex_candles VALUES (?,?,?,?,?,?,?,?,?)
+                          ON CONFLICT(source,broker_symbol,interval,open_time) DO UPDATE SET
                           open=excluded.open,high=excluded.high,low=excluded.low,
                           close=excluded.close,volume=excluded.volume""",
-                          [(symbol, frame, *row) for row in rows])
+                          [(source, broker_symbol, frame, *row) for row in rows])
+                        db.execute("""INSERT INTO forex_series VALUES (?,?,?,?)
+                          ON CONFLICT(symbol,interval) DO UPDATE SET
+                          source=excluded.source,broker_symbol=excluded.broker_symbol""",
+                          (symbol, frame, source, broker_symbol))
                         db.execute("INSERT INTO collection_runs VALUES (NULL,?,?,?,?,?)", (utc_now(), symbol, frame, len(rows), None))
                     results.append({"symbol": symbol, "brokerSymbol": broker_symbol, "frame": frame, "count": len(rows)})
                 except (ValueError, TypeError, KeyError, AttributeError) as error:
@@ -107,7 +122,10 @@ def export_csv(db, frame, output, symbols):
             writer = csv.writer(stream)
             writer.writerow(["symbol", "time", "open", "high", "low", "close", "volume"])
             for symbol in symbols:
-                rows = db.execute("SELECT open_time,open,high,low,close,volume FROM candles WHERE symbol=? AND interval=? ORDER BY open_time", (symbol, frame))
+                rows = db.execute("""SELECT c.open_time,c.open,c.high,c.low,c.close,c.volume
+                  FROM forex_candles c JOIN forex_series s
+                    ON c.source=s.source AND c.broker_symbol=s.broker_symbol AND c.interval=s.interval
+                  WHERE s.symbol=? AND s.interval=? ORDER BY c.open_time""", (symbol, frame))
                 for stamp, *values in rows:
                     writer.writerow([symbol, datetime.fromtimestamp(stamp / 1000, timezone.utc).isoformat(), *values])
         os.replace(temp, output)
@@ -131,7 +149,10 @@ def main():
     db = open_store(args.db)
     try:
         if args.command == "status":
-            print(json.dumps(db.execute("SELECT symbol,interval,COUNT(*),MAX(open_time) FROM candles GROUP BY symbol,interval").fetchall(), indent=2))
+            print(json.dumps(db.execute("""SELECT s.symbol,s.interval,COUNT(*),MAX(c.open_time)
+              FROM forex_series s JOIN forex_candles c ON c.source=s.source
+              AND c.broker_symbol=s.broker_symbol AND c.interval=s.interval
+              GROUP BY s.symbol,s.interval""").fetchall(), indent=2))
             print(json.dumps(db.execute("SELECT * FROM collection_runs ORDER BY id DESC LIMIT 20").fetchall(), indent=2))
             return
         if args.command == "export":
@@ -146,7 +167,8 @@ def main():
             try:
                 results = collect_once(db, mt5, args.symbols, args.frames, args.count)
                 for frame in args.frames:
-                    export_csv(db, frame, Path(args.output_dir) / f"forex-{frame}.csv", args.symbols)
+                    if not any(r.get("error") for r in results if r["frame"] == frame):
+                        export_csv(db, frame, Path(args.output_dir) / f"forex-{frame}.csv", args.symbols)
                 print(json.dumps({"time": utc_now(), "results": results}), flush=True)
                 if args.command == "once":
                     if any("error" in r for r in results):

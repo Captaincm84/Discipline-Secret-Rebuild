@@ -4,7 +4,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, local scheduled Forex collector, quality checks, shared crypto candles and sync monitor implemented | Expand historical coverage and evaluate permitted hosted Forex delivery |
+| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, local scheduled Forex collector with broker-separated storage, quality checks, shared crypto candles and sync monitor implemented | Expand historical coverage and evaluate permitted hosted Forex delivery |
 | 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and chronological breakout observations implemented | Evaluate on larger unseen historical datasets |
 | 3 News and calendar | Workspace event list, CSV and timezone-aware ICS import, high-impact window and official Federal Reserve monetary-policy headlines implemented | Add a permitted automatic economic calendar provider and broader news coverage |
 | 4 Five agents | Rule-based five-review preview, candle quality/freshness, planned stop risk, portfolio limits, timed manual news review and saved decision journal implemented | Add broader independent calendar inputs and validate risk assumptions |
