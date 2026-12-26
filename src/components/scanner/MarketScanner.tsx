@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { parseMarketCsv, sampleMarketCsv, scanCandles, type Candle, type ScanResult } from "@/lib/market-scanner";
-import { loadCryptoCandles, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
+import { loadCryptoCandles, loadCryptoHistory, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import { ChartAnalysisPanel } from "./ChartAnalysisPanel";
 import { AnalysisModules } from "./AnalysisModules";
 import { BacktestPanel } from "./BacktestPanel";
@@ -39,25 +39,31 @@ export function MarketScanner() {
       try {
         const data = await loadCryptoCandles(loadedInterval,controller.signal);
         if (controller.signal.aborted) return;
-        const ranked = [...data].map(([symbol,rows])=>scanCandles(symbol,rows)).filter((r): r is ScanResult=>r!==null).sort((a,b)=>b.score-a.score);
-        setGroups(data); setResults(ranked); setRefreshError("");
+        const combined=new Map(groups);
+        for(const [symbol,rows] of data) {
+          const byTime=new Map((combined.get(symbol)||[]).map(c=>[Date.parse(c.time),c]));
+          for(const candle of rows)byTime.set(Date.parse(candle.time),candle);
+          combined.set(symbol,[...byTime.values()].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)).slice(-10000));
+        }
+        const ranked = [...combined].map(([symbol,rows])=>scanCandles(symbol,rows)).filter((r): r is ScanResult=>r!==null).sort((a,b)=>b.score-a.score);
+        setGroups(combined); setResults(ranked); setRefreshError("");
       } catch (e) { if (!controller.signal.aborted) setRefreshError(e instanceof Error ? e.message : "Refresh failed."); }
       finally { running=false; }
     };
     const timer=window.setInterval(()=>void refresh(),60000);
     return ()=>{ controller.abort(); window.clearInterval(timer); };
-  },[autoRefresh,loadedInterval]);
+  },[autoRefresh,loadedInterval,groups]);
   function useCandles(data: Map<string, Candle[]>) {
     const ranked = [...data].map(([symbol, rows]) => scanCandles(symbol, rows)).filter((r): r is ScanResult => r !== null).sort((a,b) => b.score-a.score);
     setGroups(data); setResults(ranked); setSelected(ranked[0]?.symbol || "");
     return ranked;
   }
-  async function loadCrypto() {
+  async function loadCrypto(historical=false) {
     setLoading(true); setError("");
     try {
-      useCandles(await loadCryptoCandles(interval));
+      useCandles(await (historical?loadCryptoHistory(interval):loadCryptoCandles(interval)));
       setLoadedInterval(interval); setRefreshError("");
-      setMessage(`Binance Spot · ${interval} · closed candles · loaded ${new Date().toLocaleTimeString()}`);
+      setMessage(`Binance Spot · ${interval} · ${historical?"historical":"latest"} closed candles · loaded ${new Date().toLocaleTimeString()}`);
     } catch (e) { useCandles(new Map()); setError(e instanceof Error ? e.message : "Market data request failed."); }
     finally { setLoading(false); }
   }
@@ -75,11 +81,13 @@ export function MarketScanner() {
       <p className="text-sm text-muted-foreground">Rank closed candles by trend, momentum and relative volume. Load Binance Spot data or import Forex candles from CSV.</p>
       <div className="flex flex-wrap items-center gap-3">
         <select aria-label="Crypto timeframe" value={interval} disabled={loading} onChange={e => setInterval(e.target.value as MarketInterval)} className="rounded-md border border-border bg-card px-3 py-2">{marketIntervals.map(i => <option key={i} value={i}>{i}</option>)}</select>
-        <button disabled={loading} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" onClick={loadCrypto}>{loading ? "Loading…" : "Load Binance crypto"}</button>
+        <button disabled={loading} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" onClick={()=>loadCrypto()}>{loading ? "Loading…" : "Load Binance crypto"}</button>
+        <button disabled={loading} className="rounded-md border border-border px-4 py-2 disabled:opacity-60" onClick={()=>loadCrypto(true)}>{loading?"Loading…":"Load Binance history · up to 10,000"}</button>
         <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground" onClick={() => run(sampleMarketCsv(), "Synthetic demo")}>Load demo</button>
         <label className="rounded-md border border-border px-4 py-2 cursor-pointer">Upload CSV<input className="sr-only" type="file" accept=".csv,.tsv,.txt,text/csv" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { run(await readMarketCsvFile(file), file.name); } catch { setError("Could not read file."); } e.target.value = ""; } }} /></label>
       </div>
       <p className="text-xs text-muted-foreground">Columns: symbol,time,open,high,low,close,volume. Use at least 21 candles per symbol and one consistent timeframe.</p>
+      <p className="text-xs text-muted-foreground">Historical Binance load fetches up to 10,000 closed candles each for BTC, ETH and SOL at the selected timeframe. Auto-refresh keeps the history and adds the latest candles.</p>
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">Load local MT5 Forex candles</summary>
         <p className="mt-2 text-xs text-muted-foreground">Run the local Forex collector on your Windows computer. It creates CSV files in <code>.market-data/forex/</code>, such as <code>forex-1h.csv</code>. Use Upload CSV above and select the matching file. The hosted website cannot read your local folder automatically.</p>

@@ -4,7 +4,7 @@ Based on the supplied Workflow Trading Platform plan. Start with one market, tim
 
 | Phase | Status | Next work |
 |---|---|---|
-| 1 Market data and scanner | CSV scanner, Binance candles, MT5 exporter, local scheduled Forex collector with broker-separated storage and historical backfill/coverage reporting, quality checks, shared crypto candles and sync monitor implemented | Verify longer historical coverage and evaluate permitted hosted Forex delivery |
+| 1 Market data and scanner | CSV scanner, up to 10,000 paginated Binance candles per supported crypto symbol, MT5 exporter, local scheduled Forex collector with broker-separated storage and historical backfill/coverage reporting, quality checks, shared crypto candles and sync monitor implemented | Verify longer Forex historical coverage and evaluate permitted hosted Forex delivery |
 | 2 Chart analysis | Candlesticks, swings, levels, patterns, timeframe comparison, BOS/CHoCH and non-overlapping chronological breakout observations on up to 10,000 candles implemented | Evaluate on larger unseen historical datasets |
 | 3 News and calendar | News page with Forex News, Top Stories and TradingView calendar; workspace event list, CSV/ICS import and official Fed headlines implemented | Find a hosted-accessible structured calendar feed for risk integration; TradingView calendar is display-only |
 | 4 Five agents | Rule-based five-review preview, candle quality/freshness, planned stop risk with optional fee/spread/slippage/gap stress, portfolio limits, timed manual news review and saved decision journal implemented | Add broader independent calendar inputs and validate risk assumptions |
@@ -35,6 +35,8 @@ The standalone SQLite collector supports one-shot and scheduled collection on a 
 Production candle requests use a Vercel API route with a temporary cache. Fresh shared Supabase candles are preferred for BTC, ETH and SOL across 15m, 1h, 4h and 1d. The route falls back to public Binance data when shared data is unavailable or stale. The Market Sync Monitor reports candle quality for the shared data. The route does not read the local SQLite file.
 
 For crypto, open Market Scanner, select a timeframe and press Load Binance crypto. This requests closed BTCUSDT, ETHUSDT and SOLUSDT spot candles from Binance's public market-data endpoint. Availability depends on network and region. Refresh manually to update.
+
+Load Binance history requests up to 10,000 closed candles for BTC, ETH and SOL at the selected timeframe. Auto-refresh merges newer candles while keeping the historical window. The API limit or network availability can result in fewer rows; check the loaded row count before research.
 
 For Forex on Windows, use an existing MT5 terminal with the desired symbols available and the MetaTrader5 Python package installed. The one-shot exporter remains available through `python tools/export_forex_candles.py`. Broker symbol names may have suffixes. Forex volume is tick volume. Hosted Forex delivery is not configured.
 
