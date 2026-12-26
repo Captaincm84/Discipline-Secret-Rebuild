@@ -25,3 +25,14 @@ test('planned risk and manual news expiry are enforced in preview',()=>{
   assert.equal(preview.modules[4].pass,false);
   assert.equal(preview.decision,'No trade / wait');
 });
+
+test('paper risk stress includes both sides of costs and adverse stop gaps',()=>{
+  const base=plannedPaperRisk(100,95,10,10000,0.55,1);
+  const costs={feeBps:10,spreadBps:20,slippageBps:5,gapBps:50};
+  const stressed=plannedPaperRisk(100,95,10,10000,0.55,1,costs);
+  assert.equal(base.pass,true);
+  assert.equal(stressed.pass,false);
+  assert.ok(stressed.percent>base.percent);
+  assert.equal(plannedPaperRisk(100,95,10,10000,0.6,1,{...costs,gapBps:-1}).percent,null);
+  assert.equal(plannedPaperRisk(100,95,10,10000,0.6,1,{...costs,feeBps:NaN}).pass,false);
+});

@@ -9,5 +9,9 @@ export type DecisionRecord = {
 };
 export function decisionJournalCsv(records: DecisionRecord[]) {
   const cell = (value: string) => `"${value.replace(/"/g,'""')}"`;
-  return ["saved_at,symbol,candle_time,decision,reviews", ...records.map(r=>[r.savedAt,r.symbol,r.candleTime,r.decision,r.reviews.map(v=>`${v.name}: ${v.detail}`).join(" | ")].map(cell).join(","))].join("\n");
+  return ["saved_at,symbol,candle_time,decision,reviews,quantity,stop_price,fee_bps,spread_bps,slippage_bps,gap_bps", ...records.map(r=>[
+    r.savedAt,r.symbol,r.candleTime,r.decision,r.reviews.map(v=>`${v.name}: ${v.detail}`).join(" | "),
+    String(r.quantity ?? ""),String(r.inputs?.stopPrice ?? ""),String(r.inputs?.riskCosts?.feeBps ?? ""),
+    String(r.inputs?.riskCosts?.spreadBps ?? ""),String(r.inputs?.riskCosts?.slippageBps ?? ""),String(r.inputs?.riskCosts?.gapBps ?? "")
+  ].map(cell).join(","))].join("\n");
 }

@@ -1,9 +1,10 @@
 import { analyzeChart } from "./chart-analysis.ts";
 import { scanCandles, type Candle } from "./market-scanner.ts";
 import { emaCrossoverSignals, type StrategyRules } from "./strategy-rules.ts";
+import type { PaperRiskCosts } from "./review-context.ts";
 
 type ReviewCheck={pass:boolean;detail:string};
-export type PreviewInputs = { news: "Unknown" | "Clear" | "High impact"; riskPercent: number; maxRiskPercent: number; portfolio?: ReviewCheck; market?:ReviewCheck; plannedRisk?:ReviewCheck; newsDetail?:string };
+export type PreviewInputs = { news: "Unknown" | "Clear" | "High impact"; riskPercent: number; maxRiskPercent: number; portfolio?: ReviewCheck; market?:ReviewCheck; plannedRisk?:ReviewCheck; newsDetail?:string; riskCosts?:PaperRiskCosts; stopPrice?:number };
 export function decisionPreview(symbol: string, candles: Candle[], rules: StrategyRules, inputs: PreviewInputs) {
   const scan = scanCandles(symbol,candles), chart = analyzeChart(candles);
   const signals = emaCrossoverSignals(candles,rules), signal = signals.at(-1) || "Hold";

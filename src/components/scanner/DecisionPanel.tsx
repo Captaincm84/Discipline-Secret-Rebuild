@@ -24,6 +24,7 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
   const [stop,setStop]=useState(String((candles.at(-1)?.close || 0)*0.99));
   const [risk,setRisk] = useState("0.5"), [maxRisk,setMaxRisk] = useState("1");
   const [quantity,setQuantity] = useState("0.001"), [journalMessage,setJournalMessage] = useState("");
+  const [fee,setFee]=useState("0"), [spread,setSpread]=useState("0"), [slippage,setSlippage]=useState("0"), [gap,setGap]=useState("0");
   const {data:workspace,update} = useAccountWorkspace();
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return ()=>window.clearInterval(timer);},[]);
@@ -55,9 +56,10 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
   }
   const records = (workspace.decisionRecords || []).filter(r=>r.symbol===symbol);
   const market=marketReview(candles,now);
-  const plannedRisk=plannedPaperRisk(candles.at(-1)?.close || 0,Number(stop),Number(quantity),portfolio.equity,Number(risk),Number(maxRisk));
+  const riskCosts={feeBps:Number(fee),spreadBps:Number(spread),slippageBps:Number(slippage),gapBps:Number(gap)};
+  const plannedRisk=plannedPaperRisk(candles.at(-1)?.close || 0,Number(stop),Number(quantity),portfolio.equity,Number(risk),Number(maxRisk),riskCosts);
   const rules={fast:Number(fast),slow:Number(slow)};
-  const inputs: PreviewInputs = {news:effectiveNews,riskPercent:Number(risk),maxRiskPercent:Number(maxRisk),portfolio:{pass:portfolio.pass,detail:portfolio.detail},
+  const inputs: PreviewInputs = {news:effectiveNews,riskPercent:Number(risk),maxRiskPercent:Number(maxRisk),riskCosts,stopPrice:Number(stop),portfolio:{pass:portfolio.pass,detail:portfolio.detail},
     market,plannedRisk,newsDetail:nearbyEvents.length?"Saved high-impact event in the current window":effectiveNews==="Clear"?"Manually reviewed within 30 minutes":effectiveNews};
   let preview: ReturnType<typeof decisionPreview> | null = null, error="";
   let explanation: ReturnType<typeof explainEmaSignal> | null = null;
@@ -101,7 +103,11 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
       <p className="text-xs text-muted-foreground">A clear review expires after 30 minutes. Official headlines alone cannot establish that all news is clear.</p>
       <div className="grid gap-2 sm:grid-cols-2"><label className="block text-sm">Proposed paper units<input className={input} type="number" min="0" step="any" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
         <label className="block text-sm">Planned long stop price<input className={input} type="number" min="0" step="any" value={stop} onChange={e=>setStop(e.target.value)}/></label></div>
-      <p className="text-xs text-muted-foreground">Estimated stop risk {plannedRisk.percent===null?"Unknown":plannedRisk.percent.toFixed(3)+"%"} of symbol paper equity · {plannedRisk.detail}. Fees and gaps are excluded.</p>
+      <div className="grid gap-2 sm:grid-cols-4">
+        {([["Fee per side",fee,setFee],["Full spread",spread,setSpread],["Slippage per side",slippage,setSlippage],["Adverse stop gap",gap,setGap]] as const).map(([label,value,set])=>
+          <label key={label} className="block text-sm">{label} (bps)<input className={input} type="number" min="0" max="999" step="any" value={value} onChange={e=>set(e.target.value)}/></label>)}
+      </div>
+      <p className="text-xs text-muted-foreground">Estimated stop risk {plannedRisk.percent===null?"Unknown":plannedRisk.percent.toFixed(3)+"%"} of symbol paper equity · {plannedRisk.detail}. Costs default to zero. Gap is a stress assumption and actual losses can be larger.</p>
       <p className="text-xs text-muted-foreground">Symbol paper equity {portfolio.equity.toFixed(2)} · Current exposure {portfolio.exposure.toFixed(1)}% · {portfolio.detail}</p>
       {preview?.modules.map(m=><div key={m.name} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 text-sm"><span>{m.name} · {m.detail}</span><span className={m.pass ? "text-profit" : "text-muted-foreground"}>{m.pass ? "Pass" : "Wait"}</span></div>)}
       {preview && <p className="font-semibold text-sm">Preview · {preview.decision}</p>}
