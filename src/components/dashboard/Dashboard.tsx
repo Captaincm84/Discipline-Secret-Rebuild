@@ -96,6 +96,9 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [notifOpen, setNotifOpen] = useState(false);
   const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
   const workspace = useAccountWorkspace();
+  const eventAlertKey="smm:event-alerts:"+(supabaseAuth.readSession()?.user.id||"local");
+  const [eventAlertsEnabled,setEventAlertsEnabled]=useState(()=>localStorage.getItem(eventAlertKey)==="enabled");
+  const [eventAlertMessage,setEventAlertMessage]=useState("");
   const tasks = (workspace.data.tasks || []) as HomeTask[];
   const [journalVersion, setJournalVersion] = useState(0);
   const [lockedPage, setLockedPage] = useState<DashboardPage | null>(null);
@@ -133,6 +136,56 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     }
   }
   const unread=notices.filter(n=>!readNotices.has(n.id)).length;
+
+  async function toggleEventAlerts() {
+    if (eventAlertsEnabled) {
+      localStorage.removeItem(eventAlertKey);
+      setEventAlertsEnabled(false);
+      setEventAlertMessage("High-impact event reminders disabled.");
+      return;
+    }
+    if (!("Notification" in window)) {
+      setEventAlertMessage("This browser does not support desktop notifications.");
+      return;
+    }
+    let permission=Notification.permission;
+    if (permission==="default") permission=await Notification.requestPermission();
+    if (permission!=="granted") {
+      setEventAlertMessage("Allow notifications in your browser settings to enable reminders.");
+      return;
+    }
+    localStorage.setItem(eventAlertKey,"enabled");
+    setEventAlertsEnabled(true);
+    setEventAlertMessage("High-impact event reminders enabled.");
+  }
+
+  useEffect(()=>{
+    if (!eventAlertsEnabled || !("Notification" in window) || Notification.permission!=="granted") return;
+    const checkEvents=()=>{
+      const now=Date.now(), soon=15*60000;
+      const due=(workspace.data.marketEvents || []).filter(event=>{
+        const time=Date.parse(event.time);
+        return event.impact==="High" && Number.isFinite(time) && time>=now && time-now<=soon;
+      });
+      let sent:string[]=[];
+      try { const parsed=JSON.parse(localStorage.getItem(eventAlertKey+":sent")||"[]"); if(Array.isArray(parsed))sent=parsed.filter((id):id is string=>typeof id==="string"); } catch {}
+      for(const event of due) {
+        const key=event.id+":"+event.time;
+        if(sent.includes(key))continue;
+        try {
+          new Notification("High-impact market event",{
+            body:event.title+" · "+new Date(event.time).toLocaleString(),
+            tag:"smm-event-"+key,
+          });
+          sent.push(key);
+        } catch {}
+      }
+      try { localStorage.setItem(eventAlertKey+":sent",JSON.stringify(sent.slice(-200))); } catch {}
+    };
+    checkEvents();
+    const timer=window.setInterval(checkEvents,30000);
+    return ()=>window.clearInterval(timer);
+  },[eventAlertsEnabled,eventAlertKey,workspace.data.marketEvents]);
 
 
   useEffect(() => {
@@ -232,6 +285,11 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                   <div className="flex items-center justify-between border-b border-border px-3 py-2">
                     <span className="text-sm font-semibold">Notifications</span>
                     <button className="text-xs text-primary hover:underline" onClick={() => setReadNotices(new Set(notices.map(n=>n.id)))}>Mark all as read</button>
+                  </div>
+                  <div className="border-b border-border px-3 py-2">
+                    <p className="text-xs text-muted-foreground">Reminder for saved high-impact events, 15 minutes before. Works while this site is open.</p>
+                    <button className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs" onClick={()=>void toggleEventAlerts()}>{eventAlertsEnabled?"Turn off event reminders":"Enable event reminders"}</button>
+                    {eventAlertMessage && <p role="status" className="mt-2 text-xs text-muted-foreground">{eventAlertMessage}</p>}
                   </div>
                   {!notices.length&&<p className="p-3 text-xs text-muted-foreground">No notifications.</p>}{notices.map(n => (
                     <div key={n.id} className="flex gap-2 border-b border-border px-3 py-2 last:border-0">
