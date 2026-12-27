@@ -7,12 +7,9 @@ import { useAccountWorkspace } from "@/lib/account-workspace";
 import { createPaperLedger } from "@/lib/paper-ledger";
 import { defaultPaperLimits } from "@/lib/paper-limits";
 import { previewPaperBuy } from "@/lib/portfolio-preview";
-import { decisionJournalCsv, type DecisionRecord } from "@/lib/decision-journal";
 import { checkPortfolioBuy, defaultPortfolioLimits } from "@/lib/portfolio-limits";
 import { eventRisk } from "@/lib/market-events";
 import { marketReview, plannedPaperRisk, reviewedNews } from "@/lib/review-context";
-import { candleFreshness } from "@/lib/data-freshness";
-import { ForwardEvaluationPanel } from "./ForwardEvaluationPanel";
 
 export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Candle[] }) {
   const breaks = useMemo(()=>findStructureBreaks(candles).slice(-5).reverse(),[candles]);
@@ -23,9 +20,9 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
   const [newsFeedStatus,setNewsFeedStatus]=useState("Checking official headlines");
   const [stop,setStop]=useState(String((candles.at(-1)?.close || 0)*0.99));
   const [risk,setRisk] = useState("0.5"), [maxRisk,setMaxRisk] = useState("1");
-  const [quantity,setQuantity] = useState("0.001"), [journalMessage,setJournalMessage] = useState("");
+  const [quantity,setQuantity] = useState("0.001");
   const [fee,setFee]=useState("0"), [spread,setSpread]=useState("0"), [slippage,setSlippage]=useState("0"), [gap,setGap]=useState("0");
-  const {data:workspace,update} = useAccountWorkspace();
+  const {data:workspace} = useAccountWorkspace();
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return ()=>window.clearInterval(timer);},[]);
   useEffect(()=>{
@@ -54,7 +51,6 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
     try { const last=candles.at(-1)!; checkPortfolioBuy(symbol,{side:"Buy",quantity:Number(quantity),price:last.close,time:last.time},workspace.paperLedgers || {},workspace.portfolioLimits || defaultPortfolioLimits); }
     catch(e) { portfolio.pass=false; portfolio.detail=e instanceof Error ? e.message : "Portfolio limit blocked this preview."; }
   }
-  const records = (workspace.decisionRecords || []).filter(r=>r.symbol===symbol);
   const market=marketReview(candles,now);
   const riskCosts={feeBps:Number(fee),spreadBps:Number(spread),slippageBps:Number(slippage),gapBps:Number(gap)};
   const plannedRisk=plannedPaperRisk(candles.at(-1)?.close || 0,Number(stop),Number(quantity),portfolio.equity,Number(risk),Number(maxRisk),riskCosts);
@@ -65,17 +61,6 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
   let explanation: ReturnType<typeof explainEmaSignal> | null = null;
   try { explanation=explainEmaSignal(candles,rules); preview=decisionPreview(symbol,candles,rules,inputs); }
   catch(e) { error=e instanceof Error ? e.message : "Invalid rules."; }
-  function saveDecision() {
-    if (!preview) return;
-    if ((workspace.decisionRecords || []).length >= 200) { setJournalMessage("Journal limit reached. Export and remove older entries first."); return; }
-    const record: DecisionRecord = {id:crypto.randomUUID(),symbol,savedAt:new Date().toISOString(),candleTime:candles.at(-1)!.time,decision:preview.decision,reviews:preview.modules,inputs,rules,quantity:Number(quantity),
-      referencePrice:candles.at(-1)!.close,intervalMs:candleFreshness(candles,now).intervalMs};
-    update({decisionRecords:[...(workspace.decisionRecords || []),record]}); setJournalMessage("Decision saved to workspace.");
-  }
-  function exportDecisions() {
-    const url=URL.createObjectURL(new Blob([decisionJournalCsv(records)],{type:"text/csv;charset=utf-8"}));
-    const link=document.createElement("a"); link.href=url; link.download=`decisions-${symbol}.csv`; link.click(); window.setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }
   const input="w-full rounded-md border border-border bg-background px-3 py-2";
   return <div className="grid gap-4">
     <section className="rounded-xl border border-border bg-card p-4 space-y-2">
@@ -112,18 +97,7 @@ export function DecisionPanel({ symbol, candles }: { symbol: string; candles: Ca
       {preview?.modules.map(m=><div key={m.name} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 text-sm"><span>{m.name} · {m.detail}</span><span className={m.pass ? "text-profit" : "text-muted-foreground"}>{m.pass ? "Pass" : "Wait"}</span></div>)}
       {preview && <p className="font-semibold text-sm">Preview · {preview.decision}</p>}
       <p className="text-xs text-muted-foreground">Requires fresh consistent candles, score ≥ 70, uptrend, EMA entry, confirmed manual news review and paper limits. No orders are placed.</p>
-      <button disabled={!preview} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" onClick={saveDecision}>Save decision snapshot</button>
+      <p className="text-xs text-muted-foreground">This is a rule-based decision aid, not a generative AI model or a guaranteed trade signal.</p>
     </section>
-    <section className="rounded-xl border border-border bg-card p-4 space-y-2">
-      <h2 className="font-semibold">Decision Journal · {symbol}</h2>
-      <button className="rounded-md border border-border px-3 py-2 text-sm" onClick={exportDecisions}>Export CSV</button>
-      {journalMessage && <p role="status" className="text-sm">{journalMessage}</p>}
-      {!records.length && <p className="text-sm text-muted-foreground">No saved snapshots for this symbol.</p>}
-      {[...records].reverse().slice(0,20).map(r=><div key={r.id} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 text-sm"><span>{new Date(r.savedAt).toLocaleString()} · {r.decision}</span><button onClick={()=>{if(window.confirm("Remove this saved decision and its forward evaluations?")) {
-        const evaluations=Object.fromEntries(Object.entries(workspace.forwardEvaluations || {}).filter(([,v])=>v.decisionId!==r.id));
-        update({decisionRecords:(workspace.decisionRecords || []).filter(x=>x.id!==r.id),forwardEvaluations:evaluations});
-      }}} className="text-muted-foreground">Remove</button></div>)}
-    </section>
-    <ForwardEvaluationPanel symbol={symbol} candles={candles}/>
   </div>;
 }
