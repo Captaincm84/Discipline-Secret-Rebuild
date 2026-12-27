@@ -13,6 +13,15 @@ from pathlib import Path
 
 FRAMES = {"15m": ("TIMEFRAME_M15", 900000), "1h": ("TIMEFRAME_H1", 3600000),
           "4h": ("TIMEFRAME_H4", 14400000), "1d": ("TIMEFRAME_D1", 86400000)}
+DEFAULT_MT5_PATH = Path(os.environ.get("MT5_TERMINAL_PATH", r"C:\Program Files\MetaTrader 5\terminal64.exe"))
+
+
+def initialize_terminal(mt5, terminal_path=None):
+    if terminal_path:
+        return mt5.initialize(str(terminal_path), timeout=5000)
+    if DEFAULT_MT5_PATH.is_file():
+        return mt5.initialize(str(DEFAULT_MT5_PATH), timeout=5000)
+    return mt5.initialize(timeout=5000)
 
 
 def utc_now():
@@ -69,10 +78,10 @@ def resolve_symbol(mt5, requested):
     return info.name
 
 
-def collect_once(db, mt5, symbols, frames, count, now_ms=None):
+def collect_once(db, mt5, symbols, frames, count, now_ms=None, terminal_path=None):
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     results = []
-    if not mt5.initialize(timeout=5000):
+    if not initialize_terminal(mt5, terminal_path):
         raise RuntimeError(f"MT5 terminal unavailable: {mt5.last_error()}")
     try:
         account = mt5.account_info()
@@ -134,14 +143,14 @@ def export_csv(db, frame, output, symbols):
             temp.unlink()
 
 
-def backfill(db, mt5, symbols, frames, days, chunk_days, now=None):
+def backfill(db, mt5, symbols, frames, days, chunk_days, now=None, terminal_path=None):
     """Collect bounded historical ranges, retaining the broker identity."""
     now = datetime.now(timezone.utc) if now is None else now
     if now.tzinfo is None:
         raise ValueError("Backfill time must include a timezone.")
     start = now - timedelta(days=days)
     results = []
-    if not mt5.initialize(timeout=5000):
+    if not initialize_terminal(mt5, terminal_path):
         raise RuntimeError(f"MT5 terminal unavailable: {mt5.last_error()}")
     try:
         account = mt5.account_info()
@@ -216,6 +225,7 @@ def main():
     parser.add_argument("--days", type=int, default=90)
     parser.add_argument("--chunk-days", type=int, default=7)
     parser.add_argument("--output-dir", default=".market-data/forex")
+    parser.add_argument("--terminal-path", default=None, help="Full path to terminal64.exe (defaults to MT5_TERMINAL_PATH or the standard install path).")
     args = parser.parse_args()
     if not 21 <= args.count <= 10000 or args.every < 60:
         parser.error("Use count 21–10000 and every at least 60 seconds.")
@@ -242,7 +252,7 @@ def main():
         except ImportError:
             raise SystemExit("Install the MetaTrader5 Python package on Windows before collecting.")
         if args.command == "backfill":
-            results = backfill(db, mt5, args.symbols, args.frames, args.days, args.chunk_days)
+            results = backfill(db, mt5, args.symbols, args.frames, args.days, args.chunk_days, terminal_path=args.terminal_path)
             for frame in args.frames:
                 if not any(r.get("error") for r in results if r["frame"] == frame):
                     export_csv(db, frame, Path(args.output_dir) / f"forex-{frame}.csv", args.symbols)
@@ -252,7 +262,7 @@ def main():
             return
         while True:
             try:
-                results = collect_once(db, mt5, args.symbols, args.frames, args.count)
+                results = collect_once(db, mt5, args.symbols, args.frames, args.count, terminal_path=args.terminal_path)
                 for frame in args.frames:
                     if not any(r.get("error") for r in results if r["frame"] == frame):
                         export_csv(db, frame, Path(args.output_dir) / f"forex-{frame}.csv", args.symbols)

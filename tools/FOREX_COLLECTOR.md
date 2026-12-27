@@ -31,4 +31,6 @@ py tools/forex_collector.py coverage
 
 Backfill requests UTC ranges in chunks for the selected symbols and timeframes. Use `--symbols` and `--frames` to narrow the request. Only closed candles are saved. Repeated requests update matching timestamps. Coverage reports the first and last stored candle openings and the count for each active series. Broker history limits and market closures can reduce coverage. A successful response does not guarantee a complete trading calendar. Check coverage before testing.
 
+The collector uses `MT5_TERMINAL_PATH` when set; otherwise it tries the standard Windows install path `C:\Program Files\MetaTrader 5\terminal64.exe` and then MT5 auto-discovery. You can override it with `--terminal-path "C:\path\to\terminal64.exe"` if you have more than one terminal installation.
+
 The generated CSVs may include the full stored history. The scanner accepts up to 100,000 rows per file. Broker data remains local and is not deployed.
