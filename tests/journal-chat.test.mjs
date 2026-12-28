@@ -27,3 +27,16 @@ test("chat filters dates, supports follow-up, and refuses forecasts",()=>{
 test("insights prefer recorded daily strategy and preserve missing data",()=>{
   assert.equal(journalInsights(rows,"manual").patterns[0].label,"Pullback");
 });
+
+
+test("journal coaching uses actual results and excludes samples",()=>{
+  const mistakes=answerJournalQuestion("What are my mistakes?",rows,"manual").text;
+  assert.match(mistakes,/3 closed journal trades/);
+  assert.match(mistakes,/Breakout.*8.00/);
+  assert.doesNotMatch(mistakes,/Fake/);
+  assert.match(answerJournalQuestion("What are my good points?",rows,"manual").text,/Pullback.*25.00/);
+  assert.match(answerJournalQuestion("How is my discipline?",rows,"manual").text,/cannot establish discipline/);
+  assert.match(answerJournalQuestion("How can I improve?",rows,"manual").text,/planned risk/);
+  assert.match(answerJournalQuestion("Which strategy should I focus on?",[row("03",-8,"0.2","Tokyo","Breakout")],"manual").text,/No recorded strategy has positive/);
+  assert.match(answerJournalQuestion("What are my mistakes?",[],"manual").text,/No matching closed journal trades/);
+});

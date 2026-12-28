@@ -1,12 +1,12 @@
 import { useEffect, useState, useId } from "react";
-import { Play, Pause, SkipBack, SkipForward, Square } from "lucide-react";
+import { Play, Pause, SkipBack, SkipForward, Square, ShieldCheck } from "lucide-react";
 import { SimpleBacktestPanel } from "@/components/trading/SimpleBacktestPanel";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
 import { paperPnl, paperFillResults } from "@/lib/paper-pnl";
 import { usePaperMarks } from "@/lib/paper-marks";
 import { activePaperVenue, applyAccountPaperFill, paperAccountCash, PAPER_CAPITAL } from "@/lib/paper-account";
-import { entryKind, entryTriggered, validPaperLevels, replayDelay } from "@/lib/paper-order";
+import { entryTriggered, validPaperLevels, replayDelay } from "@/lib/paper-order";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { loadCryptoSymbol, loadCryptoSymbolHistory, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import type { Candle } from "@/lib/candle";
@@ -47,7 +47,7 @@ function loadOpenTickEngine() {
   });
 }
 
-function CandleChart({ candles, stop, target, entry, indicator, draggable, entryEditable, onLevel }: { candles: Candle[]; stop: number; target: number; entry: number; indicator: Indicator; draggable: boolean; entryEditable: boolean; onLevel: (which: Level, value: number) => void }) {
+function CandleChart({ candles, stop, target, entry, indicator, draggable, entryEditable, signedQuantity, onLevel }: { candles: Candle[]; stop: number; target: number; entry: number; indicator: Indicator; draggable: boolean; entryEditable: boolean; signedQuantity: number; onLevel: (which: Level, value: number) => void }) {
   const [dragValues, setDragValues] = useState<Partial<Record<Level, number>>>({});
   const [priceScale, setPriceScale] = useState(1);
   const [pricePan, setPricePan] = useState(0);
@@ -126,8 +126,8 @@ function CandleChart({ candles, stop, target, entry, indicator, draggable, entry
     <line x1="0" x2="770" y1={y(shownEntry)} y2={y(shownEntry)} stroke="#60a5fa" strokeDasharray="4 4" pointerEvents="none"/>
     <line x1="0" x2="770" y1={y(shownEntry)} y2={y(shownEntry)} stroke="transparent" strokeWidth="16" pointerEvents={entryEditable ? "stroke" : "none"} className="cursor-ns-resize" onPointerDown={entryEditable ? e=>drag("entry",e) : undefined}/>
     <text x="5" y={y(shownEntry)-5} fill="#60a5fa" fontSize="11" pointerEvents="none">Entry {shownEntry.toPrecision(6)}</text>
-    <line onPointerDown={draggable ? e=>drag("stop",e) : undefined} x1="0" x2="770" y1={y(shownStop)} y2={y(shownStop)} stroke="#ef6464" strokeWidth="14" strokeOpacity={draggable ? 0.01 : 0} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><line x1="0" x2="770" y1={y(shownStop)} y2={y(shownStop)} stroke="#ef6464" strokeWidth="3" pointerEvents="none"/><text x="5" y={y(shownStop)-5} fill="#ef6464" fontSize="11" pointerEvents="none">SL {shownStop.toPrecision(6)}</text>
-    <line onPointerDown={draggable ? e=>drag("target",e) : undefined} x1="0" x2="770" y1={y(shownTarget)} y2={y(shownTarget)} stroke="#20b887" strokeWidth="14" strokeOpacity={draggable ? 0.01 : 0} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><line x1="0" x2="770" y1={y(shownTarget)} y2={y(shownTarget)} stroke="#20b887" strokeWidth="3" pointerEvents="none"/><text x="5" y={y(shownTarget)-5} fill="#20b887" fontSize="11" pointerEvents="none">Target {shownTarget.toPrecision(6)}</text>
+    <line onPointerDown={draggable ? e=>drag("stop",e) : undefined} x1="0" x2="770" y1={y(shownStop)} y2={y(shownStop)} stroke="#ef6464" strokeWidth="14" strokeOpacity={draggable ? 0.01 : 0} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><line x1="0" x2="770" y1={y(shownStop)} y2={y(shownStop)} stroke="#ef6464" strokeWidth="3" pointerEvents="none"/><text x="5" y={y(shownStop)-5} fill="#ef6464" fontSize="11" pointerEvents="none">SL {(shownStop-shownEntry)*signedQuantity>=0?"+":"−"}{money(Math.abs((shownStop-shownEntry)*signedQuantity))}</text>
+    <line onPointerDown={draggable ? e=>drag("target",e) : undefined} x1="0" x2="770" y1={y(shownTarget)} y2={y(shownTarget)} stroke="#20b887" strokeWidth="14" strokeOpacity={draggable ? 0.01 : 0} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><line x1="0" x2="770" y1={y(shownTarget)} y2={y(shownTarget)} stroke="#20b887" strokeWidth="3" pointerEvents="none"/><text x="5" y={y(shownTarget)-5} fill="#20b887" fontSize="11" pointerEvents="none">TP {(shownTarget-shownEntry)*signedQuantity>=0?"+":"−"}{money(Math.abs((shownTarget-shownEntry)*signedQuantity))}</text>
     </g><rect x="772" y="0" width="48" height="300" fill="transparent" pointerEvents="all" className="cursor-ns-resize touch-none" onPointerDown={dragPriceScale} onDoubleClick={resetView}><title>Drag the price scale up or down to zoom. Double-click to reset.</title></rect>
   </svg>{momentum && <svg viewBox="0 0 820 130" className="w-full" role="img" aria-label={indicator === "RSI 14" ? "Relative strength index, 14 period" : "Stochastic RSI, K and D lines"}>
     {[indicator === "RSI 14" ? 30 : 20, indicator === "RSI 14" ? 70 : 80].map(level => <g key={level}><line x1="0" x2="770" y1={momentumY(level)} y2={momentumY(level)} stroke="currentColor" strokeDasharray="4 4" opacity=".3"/><text x="776" y={momentumY(level)+4} fontSize="10" fill="currentColor" opacity=".7">{level}</text></g>)}
@@ -148,6 +148,7 @@ export function TradingSimulatorPage() {
   const [uploadedMarkets, setUploadedMarkets] = useState<Map<string, Candle[]>>(new Map());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [stopOrder, setStopOrder] = useState(false);
   const [quantity, setQuantity] = useState("0.01");
   const [marketPrice, setMarketPrice] = useState<number | null>(null);
   const [message, setMessage] = useState("");
@@ -172,7 +173,7 @@ export function TradingSimulatorPage() {
   const pending = data.paperPendingEntries?.[id];
   const mark = replayIndex !== null ? (chartCandles.at(-1)?.close ?? 0) : (marketPrice ?? marks.positions.find(p => p.key === id)?.mark ?? last?.close ?? 0);
   const savedPlan = plans[id];
-  const plan: TradePlan = savedPlan ? { ...savedPlan, entry: savedPlan.entryEdited ? savedPlan.entry : mark }
+  const plan: TradePlan = savedPlan ? { ...savedPlan, entry: stopOrder && savedPlan.entryEdited ? savedPlan.entry : mark }
     : { entry: mark, stop: mark * .98, target: mark * 1.04 };
   const levels = guard ?? pending ?? plan;
   const pnl = mark > 0 ? paperPnl(ledger, mark) : { unrealized: 0, realized: 0 } as ReturnType<typeof paperPnl>;
@@ -346,10 +347,11 @@ export function TradingSimulatorPage() {
       }
       if (!closing && !validPaperLevels(side, plan.entry, stop, target))
         throw Error("Set SL and TP below/above entry for Buy, or above/below entry for Sell.");
-      if (!closing && plan.entryEdited && Math.abs(plan.entry - mark) > mark * 0.000001) {
+      if (!closing && stopOrder) {
+        if (!plan.entryEdited || (side === "Buy" ? plan.entry <= mark : plan.entry >= mark)) throw Error("For a Buy stop, set Entry above the current price. For a Sell stop, set it below.");
         if (!isCrypto && !isMt5 && replayIndex === null) throw Error("Pending entries require a live quote or replay.");
         update({ paperPendingEntries: { ...data.paperPendingEntries, [id]: { entry: plan.entry, stop, target, quantity: qty,
-          side, kind: entryKind(side, plan.entry, mark), replayTime: replayIndex === null ? undefined : candles[replayIndex]?.time } } });
+          side, kind: "Stop", replayTime: replayIndex === null ? undefined : candles[replayIndex]?.time } } });
         setMessage("Paper entry pending until the configured price is reached."); return;
       }
       if (!closing && !validPaperLevels(side, mark, stop, target)) throw Error("Adjust SL and TP around the current price.");
@@ -402,7 +404,7 @@ export function TradingSimulatorPage() {
 
     {tab === "dashboard" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Paper account overview</h2><p className="mt-1 text-sm text-muted-foreground">{symbol} · {loading?"Updating market mark…":`Mark ${money(mark)}`}</p></div><button onClick={()=>setTab("trade")} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open paper trade</button></div>
-        <SummaryCards columns="lg:grid-cols-5" items={[{label:"Account equity",value:money(equity),color:"text-sky-400"},{label:"Cash",value:money(accountCash),color:"text-sky-400"},{label:"Position value",value:money(accountValue),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
+        <SummaryCards columns="lg:grid-cols-4" items={[{label:"Account equity",value:money(equity),color:"text-sky-400"},{label:"Position value",value:money(accountValue),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
       </section>
       <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Open positions</h2>
         {accountPositions.some(p=>Math.abs(p.ledger.units)>1e-10) ? <div className="mt-3 divide-y divide-border">
@@ -421,7 +423,7 @@ export function TradingSimulatorPage() {
       <section className="rounded-xl border border-border bg-card p-4"><div className="mb-3 flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center">{symbolSelect("Symbol")}<label className="trade-field text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><label className="trade-field text-sm">Indicator <select value={indicator} onChange={e=>setIndicator(e.target.value as Indicator)} className="rounded-md border border-border bg-background px-3 py-2">{["EMA 20","SMA 20","Bollinger Bands","VWAP","RSI 14","Stochastic RSI"].map(x=><option key={x}>{x}</option>)}</select></label><details className="rounded-md border border-border px-3 py-2 text-xs"><summary className="cursor-pointer">Advanced · import CSV (optional)</summary><p className="mt-2 max-w-sm text-muted-foreground">Only use this if you already have historical candle data for another symbol. Crypto and connected MT5 symbols load automatically; you can skip this.</p><label className="mt-2 inline-block cursor-pointer rounded-md border border-border px-3 py-2">Choose candle CSV<input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const parsed=parseMarketCsv(await file.text());setUploadedMarkets(current=>new Map([...current,...parsed]));const imported=[...parsed.keys()][0];if(imported){setSymbol(imported);setCandles(parsed.get(imported)||[]);}setError("");}catch(err){setError(err instanceof Error?err.message:"Could not read candle CSV.");}e.target.value="";}}/></label><p className="mt-2 text-muted-foreground">CSV columns: symbol,time,open,high,low,close,volume.</p></details><span className="text-xs text-muted-foreground">{loading?"Loading…":mark?`Paper mark ${money(mark)} · ${isCrypto?"Binance":isMt5?"MT5 midpoint":"imported CSV"}`:""}</span></div>
         <div className={chartFullscreen ? "fixed inset-0 z-[100] overflow-y-auto bg-background p-4" : "relative"}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Running P&amp;L <strong className={`ml-1 ${Math.abs(ledger.units)>1e-10?pnlTone(pnl.unrealized):"text-muted-foreground"}`}>{Math.abs(ledger.units)>1e-10?money(pnl.unrealized):"—"}</strong></p><button onClick={()=>setChartFullscreen(value=>!value)} className="rounded-md border border-border px-3 py-1.5 text-xs">{chartFullscreen?"Exit Full Screen":"Full Screen"}</button></div>
-          {error?<p role="alert" className="py-16 text-center text-sm text-loss">{error}</p>:<CandleChart candles={chartCandles} entry={levels.entry} stop={levels.stop} target={levels.target} indicator={indicator} draggable={Boolean(last) && !pending} entryEditable={Boolean(last) && !guard && !pending} onLevel={moveLevel}/>}
+          {error?<p role="alert" className="py-16 text-center text-sm text-loss">{error}</p>:<CandleChart candles={chartCandles} entry={levels.entry} stop={levels.stop} target={levels.target} indicator={indicator} draggable={Boolean(last) && !pending} entryEditable={Boolean(last) && !guard && !pending && stopOrder} signedQuantity={ledger.units || (Number(quantity)||0)*(levels.stop>levels.entry?-1:1)} onLevel={moveLevel}/>}
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <span className="text-xs text-muted-foreground">{indicator} · Chart</span>
             <div role="group" aria-label="Replay controls" className="flex items-center gap-1">
@@ -435,18 +437,19 @@ export function TradingSimulatorPage() {
 
         </div>
       </section>
-      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Account cash",value:money(accountCash),color:"text-sky-400"},{label:"Open units · symbol",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
+      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Account equity",value:money(equity),color:"text-sky-400"},{label:"Open units · symbol",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
 
       {isMt5 && marketPrice===null && candles.length>0 && replayIndex===null && <p role="status" className="mt-2 text-xs text-warning">No recent broker quote. Start replay to practice with the saved candles.</p>}
       <div className="mt-4 grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
         <label className="text-xs text-muted-foreground">Quantity<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/></label>
         {(["entry","stop","target"] as const).map(level=><label key={level} className="text-xs text-muted-foreground">{level==="entry"?"Entry":level==="stop"?"Stop Loss":"Take Profit"}
-          <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={Boolean(pending)||(level==="entry"&&Boolean(guard))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
+          <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={Boolean(pending)||(level==="entry"&&(Boolean(guard)||!stopOrder))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
             onChange={event=>setLevelDrafts(current=>({...current,[level]:event.target.value}))} onBlur={()=>{const draft=levelDrafts[level];if(draft!==undefined)moveLevel(level,Number(draft));setLevelDrafts(current=>({...current,[level]:undefined}));}}
             className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/>
         </label>)}
 
       </div>
+      <div className="mt-3 flex items-center gap-2"><ShieldCheck className="size-3.5 text-info"/><span className="text-xs text-muted-foreground">Stop order</span><button type="button" role="switch" aria-label="Stop order" aria-checked={stopOrder} disabled={Boolean(pending)||Boolean(ledger.units)} onClick={()=>setStopOrder(value=>!value)} className={`relative h-5 w-9 rounded-full transition-colors disabled:opacity-50 ${stopOrder?"bg-sky-500":"bg-muted"}`}><span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${stopOrder?"left-0.5 translate-x-4":"left-0.5"}`}/></button><span className="text-xs text-muted-foreground">{stopOrder?"Wait for entry price":"Market · current price"}</span></div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button disabled={!last || !canTrade || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
         <button disabled={!last || !canTrade || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wind } from "lucide-react";
-import { CYCLE_MS, EXHALE_MS, HOLD_MS, INHALE_MS, MIN_SCALE, ringProgressAt, snapshotAt, type BreathPhase } from "@/lib/breathing";
+import { BREATH_MS, CYCLE_MS, EXHALE_MS, HOLD_MS, INHALE_MS, MIN_SCALE, ringProgressAt, snapshotAt, type BreathPhase } from "@/lib/breathing";
 
 type ExerciseStatus = "idle" | "running" | "paused";
 const phases = [
@@ -8,7 +8,7 @@ const phases = [
   { name: "Hold", color: "#c4b5fd", duration: HOLD_MS },
   { name: "Exhale", color: "#86efac", duration: EXHALE_MS },
 ];
-const segmentLength = (index: number) => phases[index].duration / CYCLE_MS * 100 - 2;
+const segmentLength = (index: number) => phases[index].duration / BREATH_MS * 100 - 2;
 
 export function RelaxingExercise() {
   const [status, setStatus] = useState<ExerciseStatus>("idle");
@@ -44,7 +44,7 @@ export function RelaxingExercise() {
       circleRef.current.style.transform = `scale(${snapshot.scale.toFixed(4)})`;
     }
     if (orbitRef.current) {
-      orbitRef.current.style.transform = `rotate(${(elapsedMs % CYCLE_MS) / CYCLE_MS * 360}deg)`;
+      orbitRef.current.style.transform = `rotate(${Math.min(BREATH_MS, elapsedMs % CYCLE_MS) / BREATH_MS * 360}deg)`;
     }
     ringProgressAt(elapsedMs).forEach((progress, index) => {
       ringRefs.current[index]?.setAttribute("stroke-dashoffset", String(segmentLength(index) * (1 - progress)));
@@ -123,7 +123,6 @@ export function RelaxingExercise() {
         <div className="mx-auto mb-3 grid size-11 place-items-center rounded-2xl border border-sky-200/20 bg-sky-200/10 text-sky-100">
           <Wind className="size-5" strokeWidth={1.7} />
         </div>
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-100/70">A moment to reset</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Mind Reset</h1>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-200/70 sm:text-base">
           Breathe in as the circle grows, hold gently while it stays large, and breathe out as it shrinks. Follow the rhythm to relax, refocus and reset your mind.
@@ -143,7 +142,7 @@ export function RelaxingExercise() {
           </span>
           <svg className="pointer-events-none absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
             {phases.map((p,index) => {
-              const start=phases.slice(0,index).reduce((sum,phase)=>sum+phase.duration,0)/CYCLE_MS*360;
+              const start=phases.slice(0,index).reduce((sum,phase)=>sum+phase.duration,0)/BREATH_MS*360;
               return <g key={p.name} transform={`rotate(${start} 50 50)`}>
                 <circle cx="50" cy="50" r="48.8" pathLength="100" fill="none" stroke={p.color} strokeOpacity=".22" strokeWidth="1.5" strokeDasharray={`${segmentLength(index)} 100`}/>
                 <circle ref={el=>{ringRefs.current[index]=el;}} cx="50" cy="50" r="48.8" pathLength="100" fill="none" stroke={p.color} strokeWidth="1.5" strokeLinecap="round" strokeDasharray={`${segmentLength(index)} 100`} strokeDashoffset={segmentLength(index)}/>

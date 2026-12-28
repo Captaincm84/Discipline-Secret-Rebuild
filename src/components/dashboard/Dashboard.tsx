@@ -22,7 +22,7 @@ import { paperAccountSummary } from "@/lib/paper-account";
 
 const navMain: [string, LucideIcon][] = [
   ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart], ["AI Analysis", Layers],
-  ["Charts", CandlestickChart], ["Papertrading", CandlestickChart], ["News", Newspaper], ["To-Do List", ListTodo], ["Mind Reset", Wind],
+  ["Charts", CandlestickChart], ["Papertrading", CandlestickChart], ["News", Newspaper], ["Life Tracker", ListTodo], ["Mind Reset", Wind],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
@@ -93,7 +93,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertrading" | "AI Analysis" | "News" | "To-Do List" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
+type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertrading" | "AI Analysis" | "News" | "Life Tracker" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const [active, setActive] = useState<string>("Dashboard");
@@ -456,10 +456,10 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <Card className="dashboard-preview-card">
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-base font-semibold"><CheckCircle2 className="size-5 text-profit" />My Tasks</h2>
-                <button onClick={() => setActive("To-Do List")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
+                <button onClick={() => setActive("Life Tracker")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
               </div>
               <div className="mt-3">
-                <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={10} exercise={workspace.data.exercise?.[plannerDate] || 0}/>
+                <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={workspace.data.water?.[plannerDate]?.goal || 8} exercise={workspace.data.exercise?.[plannerDate] || 0}/>
               </div>
               <p className="mt-3 text-xs text-muted-foreground">{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
               <ul className="mt-2">

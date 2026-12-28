@@ -12,7 +12,7 @@ const features=[
  {icon:BrainCircuit,title:"AI Analysis",body:"Review positive habits, mistakes and focused improvement steps with Elite."},
  {icon:CandlestickChart,title:"Charts",body:"Follow market charts in the dashboard without leaving your workspace."},
  {icon:Newspaper,title:"News & Economic Calendar",body:"Browse market headlines, top stories and economic releases."},
- {icon:ListTodo,title:"To-Do List Tracker",body:"Plan tasks, set reminders, track habits and daily water intake."},
+ {icon:ListTodo,title:"Life Tracker",body:"Plan tasks, set reminders, track habits and daily water intake."},
  {icon:BookOpenText,title:"Learning Resources",body:"Explore the E-Book Store and tutorial library."},
 ];
 const slides=[

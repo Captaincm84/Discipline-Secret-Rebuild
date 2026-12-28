@@ -1,6 +1,6 @@
 import type { InsightEntry } from "./journal-insights.ts";
 
-type Topic = "quantity" | "session" | "hour" | "strategy" | "symbol" | "summary" | "winrate";
+type Topic = "quantity" | "session" | "hour" | "strategy" | "symbol" | "summary" | "winrate" | "mistakes" | "strengths" | "discipline" | "improvement";
 type ChatResult = { text: string; topic?: Topic };
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
@@ -21,6 +21,10 @@ export function answerJournalQuestion(question: string, entries: InsightEntry[],
   if (/\b(predict|forecast|tomorrow|future|recommend|should i buy|should i sell)\b/.test(q))
     return {text:"I can summarize past journal records only. I cannot predict prices or recommend trades."};
   const topics: [Topic,RegExp][] = [
+    ["mistakes",/\b(mistakes?|wrong|weakness|weaknesses|bad points|problems?|errors?)\b/],
+    ["strengths",/\b(good points|strengths?|doing well|positive|positives|good habits)\b/],
+    ["improvement",/\b(improve|improvement|improving|better|advice|tips)\b/],
+    ["discipline",/\b(discipline|disciplined|consistency|consistent|habits|overtrad\w*)\b/],
     ["quantity",/\b(qty|quantity|quantities|lot|lots|size|sizes)\b/],
     ["session",/\b(session|sessions)\b/], ["hour",/\b(hour|hours|time|timing|range|when)\b/],
     ["strategy",/\b(strategy|strategies|setup|setups|reason|pattern)\b/],
@@ -32,7 +36,7 @@ export function answerJournalQuestion(question: string, entries: InsightEntry[],
   let topic: Topic | undefined = focus?.topic ||
     (/\b(profit|pnl|p l|performance|summary|trades|count|loss)\b/.test(q) ? "summary" : undefined);
   if (!topic && previousTopic && /^(and |for |what about |how about )/.test(q+" ")) topic=previousTopic;
-  if (!topic) return {text:"I can answer questions about recorded P&L, trade counts, win rate, symbols, quantities, sessions, hours and strategies. Try “Which session is most profitable?”"};
+  if (!topic) return {text:"I can answer questions about recorded P&L, trade counts, win rate, symbols, quantities, sessions, hours and strategies, mistakes, strengths and discipline. Try “Which session is most profitable?”"};
 
   let rows = entries.filter(e=>!e.isSample && Number.isFinite(e.trade.profit) &&
     (source==="mt5" || !!(e.trade.exit || e.trade.exitTime || e.trade.exitPrice || e.trade.profit)));
@@ -68,6 +72,32 @@ export function answerJournalQuestion(question: string, entries: InsightEntry[],
   const money=(n:number)=>new Intl.NumberFormat("en-IN",{style:"currency",currency:currency||"USD",maximumFractionDigits:2}).format(n);
   const net=rows.reduce((n,e)=>n+e.trade.profit,0), wins=rows.filter(e=>e.trade.profit>0).length;
   const scope=`${period}${selectedSymbols.length ? " · "+selectedSymbols.join(", ") : ""}${sessions.length ? " · "+sessions.join(", ") : ""}${side ? " · "+side : ""}`;
+  if (["mistakes","strengths","discipline","improvement"].includes(topic)) {
+    const losses=rows.filter(e=>e.trade.profit<0), winning=rows.filter(e=>e.trade.profit>0);
+    const averageWin=winning.length?winning.reduce((n,e)=>n+e.trade.profit,0)/winning.length:0;
+    const averageLoss=losses.length?Math.abs(losses.reduce((n,e)=>n+e.trade.profit,0)/losses.length):0;
+    const setups=new Map<string,{count:number;net:number}>();
+    for(const e of rows){const name=e.strategy?.trim()||e.trade.reason?.trim();if(!name)continue;const g=setups.get(name)||{count:0,net:0};g.count++;g.net+=e.trade.profit;setups.set(name,g);}
+    const ranked=[...setups].sort((a,b)=>b[1].net-a[1].net);
+    const best=ranked.find(([,g])=>g.net>0), worst=[...ranked].reverse().find(([,g])=>g.net<0);
+    const notes=[`${scope}. Based on ${rows.length} closed journal trades.`];
+    if(topic==="strengths") {
+      notes.push(`${winning.length} winning trades generated ${money(winning.reduce((n,e)=>n+e.trade.profit,0))}.`);
+      notes.push(best?`${best[0]} has the strongest recorded net result of ${money(best[1].net)} across ${best[1].count} trades. Review what you recorded for those entries.`:"No recorded strategy has a positive net result in this selection yet.");
+    } else {
+      notes.push(`${losses.length} losing trades. Average loss ${money(averageLoss)}, average win ${money(averageWin)}.`);
+      if(worst)notes.push(`${worst[0]} lost ${money(Math.abs(worst[1].net))} across ${worst[1].count} trades. Review its losing entries and recorded reasons.`);
+      if(averageLoss>averageWin && averageLoss>0)notes.push("The average loss exceeds the average win. Review planned risk, exits and position size for those trades.");
+      if(topic==="discipline"||topic==="improvement") {
+        const documented=rows.filter(e=>!!(e.strategy?.trim()||e.trade.reason?.trim())).length;
+        notes.push(`${documented} of ${rows.length} trades have a recorded strategy or reason. Record your setup, planned risk and whether you followed your rules after each trade.`);
+        notes.push("Profit and loss alone cannot establish discipline or prove a mistake. These are patterns to review against your journal notes.");
+      }
+      if(topic==="improvement"&&best)notes.push(`For further review, ${best[0]} produced ${money(best[1].net)} across ${best[1].count} trades. Compare its entries with the losing setups.`);
+    }
+    if(rows.length<20)notes.push("This is a small sample. Collect more comparable trades before drawing firm conclusions.");
+    return {topic,text:notes.join(" ")};
+  }
   if (topic==="summary" || topic==="winrate") return {topic,text:`${scope}: ${rows.length} closed trades, net P&L ${money(net)}, ${wins} wins (${(wins/rows.length*100).toFixed(1)}% win rate).`};
   const groups=new Map<string,{count:number;net:number;wins:number}>();
   for (const e of rows) {
@@ -84,6 +114,8 @@ export function answerJournalQuestion(question: string, entries: InsightEntry[],
   const ranked=[...groups].sort((a,b)=>(byWinRate ? b[1].wins/b[1].count-a[1].wins/a[1].count : b[1].net-a[1].net) || b[1].count-a[1].count);
   const worst=/\b(worst|lowest|least|losing)\b/.test(q);
   if(worst) ranked.reverse();
+  if (topic==="strategy" && /\b(focus|best|profitable)\b/.test(q) && !worst && ranked[0][1].net<=0)
+    return {topic,text:`${scope}. No recorded strategy has positive net P&L. Review the losing entries and collect more comparable trades before choosing a strategy to focus on.`};
   const details=ranked.slice(0,/\b(compare|all|breakdown)\b/.test(q)?10:1).map(([label,g])=>
     `${label}: ${byWinRate ? (g.wins/g.count*100).toFixed(1)+"% win rate" : money(g.net)} across ${g.count} trade${g.count===1?"":"s"}${g.count<5?" (small sample)":""}`);
   return {topic,text:`${scope}. ${details.join("; ")}. Ranked by ${byWinRate?"win rate":"net P&L"}.`};

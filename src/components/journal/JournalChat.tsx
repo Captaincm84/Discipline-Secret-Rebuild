@@ -22,7 +22,7 @@ export function JournalChat() {
   const submit=(event:FormEvent)=>{event.preventDefault();ask(draft);};
   return <section aria-labelledby="journal-chat-title" className="mt-5 space-y-3 rounded-lg border border-border bg-background p-4">
     <div><h3 id="journal-chat-title" className="flex items-center gap-2 font-semibold"><MessageCircle className="size-4 text-info"/>Journal Chat</h3>
-      <p className="mt-1 text-xs text-muted-foreground">Ask about your recorded closed trades. Answers are calculated locally from the selected journal. No external AI service is used.</p></div>
+      <p className="mt-1 text-xs text-muted-foreground">Ask about your journal results, mistakes, good points, strategy focus, discipline or ways to improve. Replies use the selected journal’s recorded closed trades and notes.</p></div>
     {messages.length===0 && <div className="flex flex-wrap gap-2">
       {["Which session is most profitable?","Compare quantities","Which hour performs best?","Which strategy is most profitable?"].map(q=>
         <button key={q} type="button" onClick={()=>ask(q)} className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-surface-alt">{q}</button>)}

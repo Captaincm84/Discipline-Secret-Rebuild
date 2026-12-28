@@ -15,7 +15,7 @@ type Task = { id: string; title: string; date: string; priority: Priority; done:
 type Habit = { id: string; title: string; date: string; type: "Good" | "Bad" };
 const STORAGE_KEY = "discipline-secrets.todo-tasks.v1";
 const WATER_KEY = "discipline-secrets.water.v1";
-type Water = { count: number; goal: number };
+type Water = { count: number; goal: number; unit?: "glasses" | "litres" };
 function readWater(): Record<string,Water> { try { return JSON.parse(localStorage.getItem(WATER_KEY)||"{}"); } catch { return {}; } }
 const HABIT_KEY = "discipline-secrets.todo-habits.v1";
 const dateKey = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
@@ -47,7 +47,8 @@ export function ToDoList() {
     const next = selectedExercises.includes(name) ? selectedExercises.filter(item => item !== name) : [...selectedExercises, name];
     workspace.update({ exercise: { ...workspace.data.exercise, [date]: next.length }, exerciseActivities: { ...workspace.data.exerciseActivities, [date]: next } });
   };
-  const intake={count:Math.min(8,water[date]?.count || 0),goal:8};
+  const goal = Math.max(1, Math.round(water[date]?.goal || 8));
+  const intake: Water = {count:Math.min(goal,water[date]?.count || 0),goal,unit:water[date]?.unit || "glasses"};
   const updateWater=(next:Water)=>setWater(all=>({...all,[date]:next}));
   const dayTasks = tasks.filter((task) => task.date === date);
   const dayHabits = habits.filter((habit) => habit.date === date);
@@ -60,8 +61,8 @@ export function ToDoList() {
   return <div className="planner mx-auto max-w-7xl space-y-4"><div className="planner-heading flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-5"><div><h1 className="text-xl font-bold sm:text-2xl">Stay Consistent</h1><p className="mt-1 text-xs text-muted-foreground">Track, build habits and improve daily.</p></div>
     <div className="flex w-full flex-wrap items-center justify-center gap-3 sm:w-auto sm:justify-end"><div className="flex items-center gap-1.5 rounded-xl border border-border bg-card p-1"><button aria-label="Previous day" onClick={() => setDate(shiftDate(date, -1))} className="rounded-md p-2 hover:bg-surface-alt"><ChevronLeft className="size-4"/></button><label className="flex items-center gap-2 px-1.5"><CalendarDays className="size-4 text-info"/><input aria-label="Task date" type="date" value={date} onChange={(event) => { setDate(event.target.value); setEditing(null); }} className="w-[132px] bg-transparent text-xs outline-none"/></label><button aria-label="Next day" onClick={() => setDate(shiftDate(date, 1))} className="rounded-md p-2 hover:bg-surface-alt"><ChevronRight className="size-4"/></button></div></div></div>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4"><Stat icon={ClipboardCheck} label="Total tasks" value={String(dayTasks.length)} className="text-info"/><Stat icon={CheckCircle2} label="Completed" value={String(completed)} className="text-profit"/><Stat icon={Hourglass} label="Pending" value={String(dayTasks.length - completed)} className="text-warning"/><Stat icon={Clock3} label="Timed tasks" value={String(dayTasks.filter(task=>task.time).length)} className="text-warning"/></div>
-    <section className="water-card"><Droplets className="planner-main-icon size-6 text-info"/><div className="min-w-[125px]"><h3 className="text-sm font-semibold">Water Intake</h3><span className="text-xs text-muted-foreground">{intake.count} / {intake.goal} glasses</span></div><div className="water-glasses" aria-label={`${intake.count} glasses of water`}>
-      {Array.from({length:8},(_,i)=><button key={i} type="button" aria-label={`Set water intake to ${i+1} glasses`} aria-pressed={i<intake.count} onClick={()=>updateWater({...intake,count:intake.count===i+1?i:i+1})} className="water-glass">
+    <section className="water-card"><Droplets className="planner-main-icon size-6 text-info"/><div className="min-w-[125px]"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">Water Intake</h3><label className="flex items-center gap-1 text-xs"><input aria-label="Daily water goal" type="number" min={intake.unit==="litres"?.25:1} step={intake.unit==="litres"?.25:1} value={intake.unit==="litres"?intake.goal/4:intake.goal} onChange={e=>{const n=Number(e.target.value);if(n>0 && Number.isFinite(n)){const goal=Math.max(1,Math.min(400,Math.round(n*(intake.unit==="litres"?4:1))));updateWater({...intake,goal,count:Math.min(goal,intake.count)});}}} className="w-16 rounded border border-border bg-background px-2 py-1"/><select aria-label="Water goal unit" value={intake.unit} onChange={e=>updateWater({...intake,unit:e.target.value as "glasses"|"litres"})} className="rounded border border-border bg-background px-1 py-1"><option value="glasses">glasses</option><option value="litres">Ltr</option></select></label></div><span className="text-xs text-muted-foreground">{intake.unit==="litres"?intake.count/4:intake.count} / {intake.unit==="litres"?intake.goal/4:intake.goal} {intake.unit==="litres"?"Ltr":"glasses"} · 1 glass = 250 ml</span></div><div className="water-glasses" aria-label={`${intake.count} glasses of water`}>
+      {Array.from({length:intake.goal},(_,i)=><button key={i} type="button" aria-label={`Set water intake to ${i+1} glasses`} aria-pressed={i<intake.count} onClick={()=>updateWater({...intake,count:intake.count===i+1?i:i+1})} className="water-glass">
         <GlassWater className={cn("size-6",i<intake.count?"fill-sky-400/35 text-sky-400":"text-muted-foreground/45")} strokeWidth={1.6}/><span>{i+1}</span>
       </button>)}
     </div></section>

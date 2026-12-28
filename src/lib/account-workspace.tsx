@@ -22,7 +22,7 @@ type Workspace = {
   accountId?: string;
   tasks?: unknown[];
   habits?: unknown[];
-  water?: Record<string, { count: number; goal: number }>;
+  water?: Record<string, { count: number; goal: number; unit?: "glasses" | "litres" }>;
   exercise?: Record<string, number>;
   exerciseActivities?: Record<string, string[]>;
 };

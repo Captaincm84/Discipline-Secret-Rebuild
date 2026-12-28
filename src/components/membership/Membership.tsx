@@ -7,7 +7,7 @@ import { supabaseRest } from "@/lib/supabase";
 type Feature = { label: string; included: boolean };
 type Plan = { name: string; price: string; description: string; features: Feature[]; cta: string; featured?: boolean; icon: LucideIcon };
 const commonFree: Feature[] = [
-  { label: "News", included: true }, { label: "Blogs", included: true }, { label: "To-Do List", included: true }, { label: "E-Book Store", included: true }, { label: "Manual Journal", included: true },
+  { label: "News", included: true }, { label: "Blogs", included: true }, { label: "Life Tracker", included: true }, { label: "E-Book Store", included: true }, { label: "Manual Journal", included: true },
   { label: "Performance Summary", included: true }, { label: "Visual Analytics", included: false }, { label: "Trades Breakdown", included: false },
   { label: "TradingView Charts · 1", included: true }, { label: "Broker API Connection", included: false }, { label: "Automatic Journal Filled", included: false },
   { label: "Data Export", included: false }, { label: "Free Indicators", included: false }, { label: "Tutorials & Audiobooks", included: false }, { label: "AI Analysis", included: false },
@@ -15,20 +15,20 @@ const commonFree: Feature[] = [
 const plans: Plan[] = [
   { name: "Free", price: "\u20B90", description: "Get started with core features", features: commonFree, cta: "Current Plan", icon: Sparkles },
   { name: "Pro", price: "\u20B9299", description: "Advanced tools and deeper insights", featured: true, features: [
-    { label: "News", included: true }, { label: "Blogs", included: true }, { label: "To-Do List", included: true }, { label: "E-Book Store", included: true }, { label: "Manual Journal", included: true }, { label: "Performance Summary", included: true },
+    { label: "News", included: true }, { label: "Blogs", included: true }, { label: "Life Tracker", included: true }, { label: "E-Book Store", included: true }, { label: "Manual Journal", included: true }, { label: "Performance Summary", included: true },
     { label: "Visual Analytics", included: true }, { label: "Trades Breakdown", included: true }, { label: "TradingView Charts · 2", included: true },
     { label: "Broker API Connection", included: false }, { label: "Automatic Journal Filled", included: false }, { label: "Data Export", included: false },
     { label: "Free Indicators", included: false }, { label: "Tutorials & Audiobooks", included: false }, { label: "AI Analysis", included: false },
   ], cta: "Upgrade to Pro", icon: Crown },
   { name: "Elite", price: "\u20B9599", description: "Complete trading and learning access", features: [
-    { label: "News", included: true }, { label: "Blogs", included: true }, { label: "To-Do List", included: true }, { label: "E-Book Store", included: true }, { label: "Manual Journal", included: true }, { label: "Performance Summary", included: true },
+    { label: "News", included: true }, { label: "Blogs", included: true }, { label: "Life Tracker", included: true }, { label: "E-Book Store", included: true }, { label: "Manual Journal", included: true }, { label: "Performance Summary", included: true },
     { label: "Visual Analytics", included: true }, { label: "Trades Breakdown", included: true }, { label: "TradingView Charts · 6", included: true },
     { label: "Broker API Connection", included: true }, { label: "Automatic Journal Filled", included: true }, { label: "Data Export", included: true },
     { label: "Free Indicators", included: true }, { label: "Tutorials & Audiobooks", included: true }, { label: "AI Analysis", included: true },
   ], cta: "Upgrade to Elite", icon: Gem },
 ];
 const perks: { label: string; icon: LucideIcon }[] = [
-  { label: "To-Do List", icon: ClipboardList }, { label: "Journal & Performance", icon: LineChart }, { label: "TradingView · 1 / 2 / 6 charts", icon: ChartNoAxesCombined },
+  { label: "Life Tracker", icon: ClipboardList }, { label: "Journal & Performance", icon: LineChart }, { label: "TradingView · 1 / 2 / 6 charts", icon: ChartNoAxesCombined },
   { label: "Analytics & Breakdown", icon: Target }, { label: "News & Market Updates", icon: Newspaper }, { label: "Tutorials & Learning", icon: BookOpen }, { label: "Export & Audio Books", icon: Download },
 ];
 

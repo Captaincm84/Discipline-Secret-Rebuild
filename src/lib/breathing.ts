@@ -1,9 +1,11 @@
 export const INHALE_MS = 4000;
 export const HOLD_MS = 4000;
 export const EXHALE_MS = 6000;
-export const CYCLE_MS = INHALE_MS + HOLD_MS + EXHALE_MS;
+export const BREATH_MS = INHALE_MS + HOLD_MS + EXHALE_MS;
+export const REST_MS = 1000;
+export const CYCLE_MS = BREATH_MS + REST_MS;
 export const MIN_SCALE = .62;
-export type BreathPhase = "ready" | "inhale" | "hold" | "exhale";
+export type BreathPhase = "ready" | "inhale" | "hold" | "exhale" | "rest";
 export type BreathSnapshot = { phase: Exclude<BreathPhase, "ready">; countdown: number; cycle: number; scale: number };
 export function ringProgressAt(elapsedMs: number): number[] {
   const position = Math.max(0, elapsedMs) % CYCLE_MS;
@@ -12,6 +14,7 @@ export function ringProgressAt(elapsedMs: number): number[] {
 }
 export function snapshotAt(elapsedMs: number): BreathSnapshot {
   const elapsed = Math.max(0, elapsedMs), cycle = Math.floor(elapsed / CYCLE_MS) + 1, position = elapsed % CYCLE_MS;
+  if (position >= BREATH_MS) return { phase: "rest", countdown: 1, cycle, scale: MIN_SCALE };
   const phase = position < INHALE_MS ? "inhale" : position < INHALE_MS + HOLD_MS ? "hold" : "exhale";
   const duration = phase === "inhale" ? INHALE_MS : phase === "hold" ? HOLD_MS : EXHALE_MS;
   const phaseElapsed = position - (phase === "inhale" ? 0 : phase === "hold" ? INHALE_MS : INHALE_MS + HOLD_MS);
