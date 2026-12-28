@@ -1,5 +1,5 @@
 export const symbols = ['BTCUSDT','ETHUSDT','SOLUSDT'];
-export const intervals = ['15m','1h','4h','1d'];
+export const intervals = ['5m','15m','1h','4h','1d'];
 
 export function parseClosedKlines(payload, now=Date.now()) {
   if (!Array.isArray(payload)) throw Error('Unexpected Binance response.');

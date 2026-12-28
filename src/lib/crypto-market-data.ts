@@ -1,9 +1,9 @@
 import { scanCandles, type Candle, type ScanResult } from "./market-scanner.ts";
 
 export const cryptoSymbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"] as const;
-export const marketIntervals = ["15m", "1h", "4h", "1d"] as const;
+export const marketIntervals = ["5m", "15m", "1h", "4h", "1d"] as const;
 export type MarketInterval = typeof marketIntervals[number];
-const intervalMs:Record<MarketInterval,number>={"15m":900000,"1h":3600000,"4h":14400000,"1d":86400000};
+const intervalMs:Record<MarketInterval,number>={"5m":300000,"15m":900000,"1h":3600000,"4h":14400000,"1d":86400000};
 
 export async function loadCryptoSymbol(symbol: typeof cryptoSymbols[number], interval: MarketInterval, signal?: AbortSignal): Promise<Candle[]> {
   if (import.meta.env?.PROD) {

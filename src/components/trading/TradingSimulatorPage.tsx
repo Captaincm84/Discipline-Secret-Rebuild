@@ -3,7 +3,7 @@ import { SimpleBacktestPanel } from "@/components/trading/SimpleBacktestPanel";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
 import { paperPnl } from "@/lib/paper-pnl";
-import { loadCryptoHistory, loadCryptoSymbol, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
+import { loadCryptoSymbol, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import type { Candle } from "@/lib/candle";
 import { parseMarketCsv } from "@/lib/market-scanner";
 
@@ -18,9 +18,50 @@ type OpenTickEngine = {
   vwap: (bars: EngineBar[], session: number) => IndicatorPoint[];
 };
 declare global { interface Window { OT?: OpenTickEngine } }
-type Indicator = "EMA 20" | "SMA 20" | "Bollinger Bands" | "VWAP";
+type Indicator = "EMA 20" | "SMA 20" | "Bollinger Bands" | "VWAP" | "RSI 14" | "Stochastic RSI";
 const keyFor = (venue: Venue, symbol: string) => `${venue}:${symbol}`;
 const money = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+function momentumValues(candles: Candle[]) {
+  const closes = candles.map(candle => candle.close);
+  const rsi: Array<number | null> = Array(closes.length).fill(null);
+  const period = 14;
+  if (closes.length <= period) return { rsi, stochK: [...rsi], stochD: [...rsi] };
+  let gains = 0, losses = 0;
+  for (let i = 1; i <= period; i++) {
+    const change = closes[i] - closes[i - 1];
+    if (change >= 0) gains += change; else losses -= change;
+  }
+  let averageGain = gains / period, averageLoss = losses / period;
+  const value = () => averageLoss === 0 ? (averageGain === 0 ? 50 : 100) : 100 - 100 / (1 + averageGain / averageLoss);
+  rsi[period] = value();
+  for (let i = period + 1; i < closes.length; i++) {
+    const change = closes[i] - closes[i - 1];
+    averageGain = (averageGain * (period - 1) + Math.max(change, 0)) / period;
+    averageLoss = (averageLoss * (period - 1) + Math.max(-change, 0)) / period;
+    rsi[i] = value();
+  }
+  const raw: Array<number | null> = Array(closes.length).fill(null);
+  for (let i = period * 2 - 1; i < closes.length; i++) {
+    const window = rsi.slice(i - period + 1, i + 1).filter((entry): entry is number => entry !== null);
+    if (window.length !== period) continue;
+    const low = Math.min(...window), high = Math.max(...window);
+    raw[i] = high === low ? 50 : ((rsi[i]! - low) / (high - low)) * 100;
+  }
+  const average = (series: Array<number | null>, end: number, length: number) => {
+    const window = series.slice(end - length + 1, end + 1);
+    return window.length === length && window.every((entry): entry is number => entry !== null)
+      ? window.reduce((sum, entry) => sum + entry, 0) / length
+      : null;
+  };
+  const stochK = raw.map((_, index) => average(raw, index, 3));
+  const stochD = raw.map((_, index) => average(stochK, index, 3));
+  return { rsi, stochK, stochD };
+}
+
+function SummaryCards({ items, columns = "sm:grid-cols-4" }: { items: Array<{ label: string; value: string; color: string }>; columns?: string }) {
+  return <div className={`mt-3 grid grid-cols-2 gap-2 ${columns}`}>{items.map(item => <div key={item.label} className="rounded-lg border border-border bg-background/40 p-3"><p className={`text-xs font-medium ${item.color}`}>{item.label}</p><p className={`mt-1 font-semibold tabular-nums ${item.color}`}>{item.value}</p></div>)}</div>;
+}
 
 function loadOpenTickEngine() {
   if (window.OT) return Promise.resolve();
@@ -35,9 +76,11 @@ function loadOpenTickEngine() {
   });
 }
 
-function CandleChart({ candles, stop, target, entry, indicator, onLevel }: { candles: Candle[]; stop: number; target: number; entry: number; indicator: Indicator; onLevel: (which: "stop" | "target", value: number) => void }) {
+function CandleChart({ candles, stop, target, entry, indicator, draggable, onLevel }: { candles: Candle[]; stop: number; target: number; entry: number; indicator: Indicator; draggable: boolean; onLevel: (which: "stop" | "target", value: number) => void }) {
+  const [dragValues, setDragValues] = useState<Partial<Record<"stop" | "target", number>>>({});
   const rows = candles.slice(-65);
   if (!rows.length) return <div className="grid h-72 place-items-center text-sm text-muted-foreground">Load candles to view the chart.</div>;
+  const shownStop = dragValues.stop ?? stop, shownTarget = dragValues.target ?? target;
   const min = Math.min(...rows.map(c => c.low), stop), max = Math.max(...rows.map(c => c.high), target);
   const pad = (max - min || max * .01) * .09, low = Math.max(0, min - pad), high = max + pad;
   const y = (p: number) => 16 + (high - p) / (high - low || 1) * 254;
@@ -45,7 +88,7 @@ function CandleChart({ candles, stop, target, entry, indicator, onLevel }: { can
   const bars: EngineBar[] = rows.map(c => ({ t: Math.floor(Date.parse(c.time) / 1000), o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume }));
   const engine = window.OT;
   const lines: Array<{ label: string; color: string; points: IndicatorPoint[] }> = [];
-  if (engine) {
+  if (engine && indicator !== "RSI 14" && indicator !== "Stochastic RSI") {
     if (indicator === "EMA 20") lines.push({ label: indicator, color: "#fbbf24", points: engine.ema(bars, 20) });
     else if (indicator === "SMA 20") lines.push({ label: indicator, color: "#fbbf24", points: engine.sma(bars, 20) });
     else if (indicator === "Bollinger Bands") {
@@ -57,21 +100,37 @@ function CandleChart({ candles, stop, target, entry, indicator, onLevel }: { can
     const index = rows.findIndex(c => Math.floor(Date.parse(c.time) / 1000) === point.t);
     return index < 0 ? [] : [`${(step * (index + .5)).toFixed(1)},${y(point.v).toFixed(1)}`];
   }).join(" ") }));
+  const momentum = (indicator === "RSI 14" || indicator === "Stochastic RSI") ? momentumValues(rows) : null;
+  const momentumLines = momentum ? (indicator === "RSI 14"
+    ? [{ label: "RSI 14", color: "#a78bfa", values: momentum.rsi }]
+    : [{ label: "Stoch RSI K", color: "#22d3ee", values: momentum.stochK }, { label: "Stoch RSI D", color: "#fbbf24", values: momentum.stochD }]) : [];
+  const momentumY = (value: number) => 108 - value * .9;
+  const momentumPaths = momentumLines.map(line => ({ ...line, coordinates: line.values.flatMap((value, index) => value === null ? [] : [`${(step * (index + .5)).toFixed(1)},${momentumY(value).toFixed(1)}`]).join(" ") }));
+  const latestValue = (series: Array<number | null> | undefined) => series ? [...series].reverse().find(value => value !== null) : undefined;
+  const latestRsi = latestValue(momentum?.rsi);
+  const latestK = latestValue(momentum?.stochK);
+  const latestD = latestValue(momentum?.stochD);
   function drag(which: "stop" | "target", event: React.PointerEvent<SVGLineElement>) {
+    event.preventDefault();
     const svg = event.currentTarget.ownerSVGElement; if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const move = (e: PointerEvent) => { const localY = (e.clientY - rect.top) * 300 / rect.height; onLevel(which, high - Math.max(16, Math.min(270, localY - 16)) / 254 * (high - low)); };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    let nextValue = which === "stop" ? shownStop : shownTarget;
+    const move = (e: PointerEvent) => { const localY = Math.max(16, Math.min(270, (e.clientY - rect.top) * 300 / rect.height)); nextValue = high - (localY - 16) / 254 * (high - low); setDragValues(values => ({ ...values, [which]: nextValue })); };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); onLevel(which, nextValue); setDragValues(values => ({ ...values, [which]: undefined })); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up, { once: true });
   }
-  return <svg viewBox="0 0 820 300" className="w-full touch-none" role="img" aria-label="Candlestick chart with draggable stop and target levels">
+  return <div className="space-y-2"><svg viewBox="0 0 820 300" className="w-full touch-none" role="img" aria-label="Candlestick chart with draggable stop and target levels">
     {[0,1,2,3,4].map(i => { const p = low + (high - low) * i / 4; return <g key={i}><line x1="0" x2="770" y1={y(p)} y2={y(p)} stroke="currentColor" opacity=".12"/><text x="776" y={y(p)+4} fontSize="10" fill="currentColor" opacity=".7">{p.toPrecision(5)}</text></g>; })}
     {rows.map((c,i) => { const x = step * (i + .5), color = c.close >= c.open ? "#20b887" : "#ef6464"; return <g key={c.time}><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={color}/><rect x={x-step*.3} y={Math.min(y(c.open),y(c.close))} width={Math.max(1,step*.6)} height={Math.max(1,Math.abs(y(c.open)-y(c.close)))} fill={color}/></g>; })}
     {paths.map(line => <polyline key={line.label} points={line.coordinates} fill="none" stroke={line.color} strokeWidth="1.5"/>)}
     <line x1="0" x2="770" y1={y(entry)} y2={y(entry)} stroke="#60a5fa" strokeDasharray="4 4"/><text x="5" y={y(entry)-5} fill="#60a5fa" fontSize="11">Entry {entry.toPrecision(6)}</text>
-    <line onPointerDown={e=>drag("stop",e)} x1="0" x2="770" y1={y(stop)} y2={y(stop)} stroke="#ef6464" strokeWidth="3" className="cursor-ns-resize"/><text x="5" y={y(stop)-5} fill="#ef6464" fontSize="11" pointerEvents="none">SL {stop.toPrecision(6)}</text>
-    <line onPointerDown={e=>drag("target",e)} x1="0" x2="770" y1={y(target)} y2={y(target)} stroke="#20b887" strokeWidth="3" className="cursor-ns-resize"/><text x="5" y={y(target)-5} fill="#20b887" fontSize="11" pointerEvents="none">Target {target.toPrecision(6)}</text>
-  </svg>;
+    <line onPointerDown={draggable ? e=>drag("stop",e) : undefined} x1="0" x2="770" y1={y(shownStop)} y2={y(shownStop)} stroke="#ef6464" strokeWidth={draggable ? 14 : 3} strokeOpacity={draggable ? 0.01 : 1} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><text x="5" y={y(shownStop)-5} fill="#ef6464" fontSize="11" pointerEvents="none">SL {shownStop.toPrecision(6)}</text>
+    <line onPointerDown={draggable ? e=>drag("target",e) : undefined} x1="0" x2="770" y1={y(shownTarget)} y2={y(shownTarget)} stroke="#20b887" strokeWidth={draggable ? 14 : 3} strokeOpacity={draggable ? 0.01 : 1} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><text x="5" y={y(shownTarget)-5} fill="#20b887" fontSize="11" pointerEvents="none">Target {shownTarget.toPrecision(6)}</text>
+  </svg>{momentum && <svg viewBox="0 0 820 130" className="w-full" role="img" aria-label={indicator === "RSI 14" ? "Relative strength index, 14 period" : "Stochastic RSI, K and D lines"}>
+    {[indicator === "RSI 14" ? 30 : 20, indicator === "RSI 14" ? 70 : 80].map(level => <g key={level}><line x1="0" x2="770" y1={momentumY(level)} y2={momentumY(level)} stroke="currentColor" strokeDasharray="4 4" opacity=".3"/><text x="776" y={momentumY(level)+4} fontSize="10" fill="currentColor" opacity=".7">{level}</text></g>)}
+    {momentumPaths.map(line => <polyline key={line.label} points={line.coordinates} fill="none" stroke={line.color} strokeWidth="2"/>)}
+    <text x="6" y="14" fontSize="11" fill="currentColor">{indicator === "RSI 14" ? `RSI 14 · ${latestRsi?.toFixed(1) ?? "warming up"}` : `Stoch RSI · K ${latestK?.toFixed(1) ?? "—"} · D ${latestD?.toFixed(1) ?? "—"}`}</text>
+  </svg>}</div>;
 }
 
 export function TradingSimulatorPage({ venue }: { venue: Venue }) {
@@ -101,7 +160,6 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
   const pnl = mark > 0 ? paperPnl(ledger, mark) : { unrealized: 0, realized: 0 } as ReturnType<typeof paperPnl>;
   const riskReward = guard && guard.stop !== guard.entry ? Math.abs((guard.target - guard.entry) / (guard.entry - guard.stop)) : 0;
   const isCrypto = ["BTCUSDT", "ETHUSDT", "SOLUSDT"].includes(symbol);
-  const status = venue === "OpenTick" ? `OpenTick chart engine${engineReady ? " ready" : " loading"} · crypto + CSV` : "Vembit page · local paper mode · crypto + CSV";
   const equity = ledger.cash + ledger.units * mark;
   const venueHistory = Object.entries(data.paperLedgers || {})
     .filter(([accountKey]) => accountKey.startsWith(`${venue}:`))
@@ -177,43 +235,34 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Paper order was not accepted."); }
   }
   function moveLevel(which: "stop" | "target", price: number) { if (!guard) return; update({ paperTradeGuards: { ...(data.paperTradeGuards as Record<string, Guard> | undefined), [id]: { ...guard, [which]: price } } }); }
-  async function loadBacktestHistory() {
-    if (!isCrypto) { setCandles(uploadedMarkets.get(symbol) || candles); setError(""); return; }
-    setLoading(true); setError("");
-    try { const historical = await loadCryptoHistory(interval, undefined, 10000); setCandles(historical.get(symbol) || []); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not load historical candles."); }
-    finally { setLoading(false); }
-  }
-
   const tabs = [
-    ["dashboard", "Dashboard"], ["trade", "Paper Trade"], ["journal", "Journal / Trade History"], ["backtest", "Backtest"],
+    ["dashboard", "Dashboard"], ["trade", "Paper Trade"], ["journal", "Journal (Paper Trading)"], ["backtest", "Backtest"],
   ] as const;
-  const symbolSelect = (label: string) => <label className="text-sm">{label}<select value={symbol} onChange={e=>setSymbol(e.target.value)} className="ml-2 rounded-md border border-border bg-background px-3 py-2"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>{[...uploadedMarkets.keys()].filter(x=>!isCrypto).map(x=><option key={x}>{x}</option>)}</select></label>;
+  const symbolSelect = (label: string) => <label className="text-sm">{label}<select value={symbol} onChange={e=>setSymbol(e.target.value)} className="ml-2 rounded-md border border-border bg-background px-3 py-2"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>{[...uploadedMarkets.keys()].map(x=><option key={x}>{x}</option>)}</select></label>;
+  const pnlTone = (value: number) => value < 0 ? "text-loss" : "text-profit";
 
   return <div className="space-y-4">
-    <header className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">{venue} Trading</h1><p className="mt-1 text-sm text-muted-foreground">Paper trades and historical backtests only. Real-money orders are disabled.</p></div><span className="rounded-full border border-border px-3 py-1 text-xs">{status}</span></div></header>
     <nav aria-label={`${venue} trading sections`} className="flex flex-wrap gap-2 border-b border-border">{tabs.map(([value, label])=><button key={value} onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`px-3 py-2 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
 
     {tab === "dashboard" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Paper account overview</h2><p className="mt-1 text-sm text-muted-foreground">{symbol} · {loading?"Updating market mark…":`Mark ${money(mark)}`}</p></div><button onClick={()=>setTab("trade")} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open paper trade</button></div>
-        <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-5">{[["Account equity",money(equity)],["Cash",money(ledger.cash)],["Position value",money(ledger.units*mark)],["Realized P&L",money(pnl.realized)],["Unrealized P&L",money(pnl.unrealized)]].map(([label,value])=><div key={label} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 font-semibold tabular-nums">{value}</p></div>)}</div>
+        <SummaryCards columns="lg:grid-cols-5" items={[{label:"Account equity",value:money(equity),color:"text-sky-400"},{label:"Cash",value:money(ledger.cash),color:"text-emerald-400"},{label:"Position value",value:money(ledger.units*mark),color:"text-violet-400"},{label:"Realized P&L",value:money(pnl.realized),color:pnlTone(pnl.realized)},{label:"Unrealized P&L",value:money(pnl.unrealized),color:pnlTone(pnl.unrealized)}]}/>
       </section>
       <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Open position</h2>{ledger.units>0?<div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Symbol / quantity</p><p className="mt-1 font-medium">{symbol} · {money(ledger.units)}</p></div><div><p className="text-xs text-muted-foreground">Average entry</p><p className="mt-1 font-medium">{money(pnl.averageEntry)}</p></div><div><p className="text-xs text-muted-foreground">Stop loss / target</p><p className="mt-1 font-medium">{guard?`${money(guard.stop)} / ${money(guard.target)}`:"Not set"}</p></div><div><p className="text-xs text-muted-foreground">Unrealized P&L</p><p className="mt-1 font-medium">{money(pnl.unrealized)}</p></div></div>:<p className="mt-2 text-sm text-muted-foreground">No open {symbol} position. Paper trades you place appear here.</p>}</section>
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Recent paper activity</h2><button onClick={()=>setTab("journal")} className="text-sm text-primary">View trade history</button></div>{venueHistory.length?<div className="mt-3 divide-y divide-border">{venueHistory.slice(0,5).map((fill,index)=><div key={`${fill.symbol}-${fill.time}-${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span><strong>{fill.symbol}</strong> · <span className={fill.side==="Buy"?"text-profit":"text-loss"}>{fill.side}</span> · {money(fill.quantity)} @ {money(fill.price)}</span><span className="text-xs text-muted-foreground">{new Date(fill.time).toLocaleString()}</span></div>)}</div>:<p className="mt-2 text-sm text-muted-foreground">No paper trades yet.</p>}</section>
     </div>}
 
     {tab === "trade" && <div className="space-y-4">
-      <section className="rounded-xl border border-border bg-card p-4"><div className="mb-3 flex flex-wrap items-center gap-2">{symbolSelect("Symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-sm">Indicator <select value={indicator} onChange={e=>setIndicator(e.target.value as Indicator)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{["EMA 20","SMA 20","Bollinger Bands","VWAP"].map(x=><option key={x}>{x}</option>)}</select></label><label className="cursor-pointer rounded-md border border-border px-3 py-2 text-xs">Import stock candles<input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const parsed=parseMarketCsv(await file.text());setUploadedMarkets(current=>new Map([...current,...parsed]));const imported=[...parsed.keys()][0];if(imported){setSymbol(imported);setCandles(parsed.get(imported)||[]);}setError("");}catch(err){setError(err instanceof Error?err.message:"Could not read candle CSV.");}e.target.value="";}}/></label><span className="text-xs text-muted-foreground">{loading?"Loading…":mark?`Paper mark ${money(mark)} · ${isCrypto?"Binance":"imported CSV"}`:""}</span></div>
-        {error?<p role="alert" className="py-16 text-center text-sm text-loss">{error}</p>:<CandleChart candles={chartCandles} entry={guard?.entry ?? last?.close ?? 0} stop={guard?.stop ?? (last?.close ?? 0)*.98} target={guard?.target ?? (last?.close ?? 0)*1.04} indicator={indicator} onLevel={moveLevel}/>}
-        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3"><span className="text-xs text-muted-foreground">{engineReady?`${indicator} · OpenTick engine`:(engineError||"Loading OpenTick chart engine…")}</span><button disabled={candles.length<2} onClick={()=>{setReplayIndex(Math.max(0,candles.length-65));setReplayPlaying(false);}} className="rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50">Start replay</button>{replayIndex!==null&&<><button onClick={()=>setReplayPlaying(value=>!value)} className="rounded-md border border-border px-3 py-1.5 text-xs">{replayPlaying?"Pause":"Play"}</button><button onClick={()=>{setReplayIndex(null);setReplayPlaying(false);}} className="rounded-md border border-border px-3 py-1.5 text-xs">End replay</button><input aria-label="Replay candle" type="range" min="0" max={Math.max(0,candles.length-1)} value={Math.min(replayIndex,Math.max(0,candles.length-1))} onChange={e=>{setReplayPlaying(false);setReplayIndex(Number(e.target.value));}} className="min-w-40 flex-1"/><span className="text-xs text-muted-foreground">Bar {replayIndex+1} / {candles.length}</span></>}</div>
-        {guard && <p className="text-xs text-muted-foreground">Drag the red SL or green Target line. Risk/reward {riskReward.toFixed(2)}:1. The public ticker is checked every 5 seconds; a hit closes this simulated position.</p>}
-        <p className="mt-2 text-xs text-muted-foreground">CSV columns: symbol,time,open,high,low,close,volume. Imported stock candles are historical; paper fills use the latest imported close and no live stock quote is implied.</p>
+      <section className="rounded-xl border border-border bg-card p-4"><div className="mb-3 flex flex-wrap items-center gap-2">{symbolSelect("Symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-sm">Indicator <select value={indicator} onChange={e=>setIndicator(e.target.value as Indicator)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{["EMA 20","SMA 20","Bollinger Bands","VWAP","RSI 14","Stochastic RSI"].map(x=><option key={x}>{x}</option>)}</select></label><details className="rounded-md border border-border px-3 py-2 text-xs"><summary className="cursor-pointer">Advanced · import CSV (optional)</summary><p className="mt-2 max-w-sm text-muted-foreground">Only use this if you already have historical candle data for another symbol. Crypto candles load automatically; you can skip this.</p><label className="mt-2 inline-block cursor-pointer rounded-md border border-border px-3 py-2">Choose candle CSV<input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const parsed=parseMarketCsv(await file.text());setUploadedMarkets(current=>new Map([...current,...parsed]));const imported=[...parsed.keys()][0];if(imported){setSymbol(imported);setCandles(parsed.get(imported)||[]);}setError("");}catch(err){setError(err instanceof Error?err.message:"Could not read candle CSV.");}e.target.value="";}}/></label><p className="mt-2 text-muted-foreground">CSV columns: symbol,time,open,high,low,close,volume.</p></details><span className="text-xs text-muted-foreground">{loading?"Loading…":mark?`Paper mark ${money(mark)} · ${isCrypto?"Binance":"imported CSV"}`:""}</span></div>
+        {error?<p role="alert" className="py-16 text-center text-sm text-loss">{error}</p>:<CandleChart candles={chartCandles} entry={guard?.entry ?? last?.close ?? 0} stop={guard?.stop ?? (last?.close ?? 0)*.98} target={guard?.target ?? (last?.close ?? 0)*1.04} indicator={indicator} draggable={Boolean(guard)} onLevel={moveLevel}/>}
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3"><span className="text-xs text-muted-foreground">{indicator==="RSI 14"||indicator==="Stochastic RSI"?`${indicator} · built-in`:(engineReady?`${indicator} · OpenTick engine`:(engineError||"Loading chart engine…"))}</span>{replayIndex===null?<button disabled={candles.length<2} onClick={()=>{setReplayIndex(Math.max(0,candles.length-65));setReplayPlaying(false);}} className="rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50">Start replay</button>:<><button onClick={()=>{setReplayIndex(null);setReplayPlaying(false);}} className="rounded-md border border-border px-3 py-1.5 text-xs">End replay</button><button onClick={()=>{if(!replayPlaying&&replayIndex>=candles.length-1)setReplayIndex(Math.max(0,candles.length-65));setReplayPlaying(value=>!value);}} className="rounded-md border border-border px-3 py-1.5 text-xs">{replayPlaying?"Pause":"Start"}</button><input aria-label="Replay candle" type="range" min="0" max={Math.max(0,candles.length-1)} value={Math.min(replayIndex,Math.max(0,candles.length-1))} onChange={e=>{setReplayPlaying(false);setReplayIndex(Number(e.target.value));}} className="min-w-40 flex-1"/><span className="text-xs text-muted-foreground">Bar {replayIndex+1} / {candles.length}</span></>}</div>
+        {guard?<p className="text-xs text-muted-foreground">Drag the red SL or green Target line. Risk/reward {riskReward.toFixed(2)}:1. The public ticker is checked every 5 seconds; a hit closes this simulated position.</p>:<p className="text-xs text-muted-foreground">The SL and Target lines become draggable after you open a paper position.</p>}
       </section>
-      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["Cash",money(ledger.cash)],["Open units",money(ledger.units)],["Realized P&L",money(pnl.realized)],["Unrealized P&L",money(pnl.unrealized)]].map(([label,value])=><div key={label} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 font-semibold tabular-nums">{value}</p></div>)}</div><div className="mt-4 flex flex-wrap items-end gap-2"><label className="text-sm">QTY<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-32 rounded-md border border-border bg-background px-3 py-2"/></label><button disabled={!last || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button><button disabled={!last || ledger.units<=0} onClick={()=>trade("Sell")} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Sell / Close</button></div><p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
+      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Cash",value:money(ledger.cash),color:"text-emerald-400"},{label:"Open units",value:money(ledger.units),color:"text-violet-400"},{label:"Realized P&L",value:money(pnl.realized),color:pnlTone(pnl.realized)},{label:"Unrealized P&L",value:money(pnl.unrealized),color:pnlTone(pnl.unrealized)}]}/><div className="mt-4 flex flex-wrap items-end gap-2"><label className="text-sm">QTY<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-32 rounded-md border border-border bg-background px-3 py-2"/></label><button disabled={!last || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button><button disabled={!last || ledger.units<=0} onClick={()=>trade("Sell")} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Sell / Close</button></div><p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
     </div>}
 
     {tab === "journal" && <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Paper trade journal</h2><p className="mt-1 text-sm text-muted-foreground">All saved {venue} paper fills, across symbols. No real orders are included.</p></div><span className="text-sm text-muted-foreground">{venueHistory.length} fills</span></div>{venueHistory.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Date &amp; time</th><th className="px-3 py-2 font-medium">Symbol</th><th className="px-3 py-2 font-medium">Side</th><th className="px-3 py-2 text-right font-medium">Quantity</th><th className="px-3 py-2 text-right font-medium">Fill price</th><th className="px-3 py-2 text-right font-medium">Value</th></tr></thead><tbody className="divide-y divide-border">{venueHistory.map((fill,index)=><tr key={`${fill.symbol}-${fill.time}-${index}`}><td className="px-3 py-3 text-muted-foreground">{new Date(fill.time).toLocaleString()}</td><td className="px-3 py-3 font-medium">{fill.symbol}</td><td className={`px-3 py-3 font-medium ${fill.side==="Buy"?"text-profit":"text-loss"}`}>{fill.side}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.price)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity*fill.price)}</td></tr>)}</tbody></table></div>:<div className="mt-4 rounded-lg border border-dashed border-border p-8 text-center"><p className="font-medium">Your trade history is empty</p><p className="mt-1 text-sm text-muted-foreground">Paper fills from the Paper Trade section will appear here.</p><button onClick={()=>setTab("trade")} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Go to Paper Trade</button></div>}</section>}
 
-    {tab === "backtest" && <><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">{symbolSelect("Backtest symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><button onClick={()=>void loadBacktestHistory()} disabled={loading} className="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50">{loading?"Loading…":isCrypto?"Load up to 10,000 historical candles":"Use imported stock history"}</button>{error&&<span role="alert" className="text-sm text-loss">{error}</span>}</div><SimpleBacktestPanel symbol={`${venue} · ${symbol}`} candles={candles}/></>}
+    {tab === "backtest" && <><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">{symbolSelect("Backtest symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><span className="text-xs text-muted-foreground">{loading?"Loading candles automatically…":uploadedMarkets.has(symbol)?`${candles.length} imported candles ready`:`${candles.length} recent closed candles loaded automatically`}</span>{error&&<span role="alert" className="text-sm text-loss">{error}</span>}</div><SimpleBacktestPanel symbol={`${venue} · ${symbol}`} candles={candles}/></>}
   </div>;
 }

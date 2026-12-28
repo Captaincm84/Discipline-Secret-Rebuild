@@ -1,6 +1,6 @@
 import { symbols, intervals, parseClosedKlines } from '../tools/collector/binance-feed.mjs';
 
-const intervalMilliseconds={ '15m':900000, '1h':3600000, '4h':14400000, '1d':86400000 };
+const intervalMilliseconds={ '5m':300000, '15m':900000, '1h':3600000, '4h':14400000, '1d':86400000 };
 
 export async function storedCandles(symbol, interval, fetcher=fetch, env=process.env, now=Date.now()) {
   const base=env.VITE_SUPABASE_URL, key=env.VITE_SUPABASE_ANON_KEY;

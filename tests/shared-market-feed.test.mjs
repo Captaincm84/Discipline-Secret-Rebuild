@@ -29,7 +29,7 @@ test('hourly shared storage returns ordered closed candles and ignores stale or 
 
 test('shared storage uses each timeframe duration and rejects stale data', async () => {
   const now=Date.now(), env={VITE_SUPABASE_URL:'https://example.supabase.co',VITE_SUPABASE_ANON_KEY:'public-test-key'};
-  for (const [frame,duration] of [['15m',900000],['1h',3600000],['4h',14400000],['1d',86400000]]) {
+  for (const [frame,duration] of [['5m',300000],['15m',900000],['1h',3600000],['4h',14400000],['1d',86400000]]) {
     const start=Math.floor(now/duration)*duration-duration;
     const row=t=>({open_time:t,open:10,high:12,low:9,close:11,volume:5});
     const result=await storedCandles('ETHUSDT',frame,async url=>{
