@@ -200,7 +200,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
       <button type="button" onClick={openBalance} className="rounded-lg border border-border bg-card px-3 py-2 text-left hover:bg-surface-alt"><span className="block text-xs text-muted-foreground">{`Initial Balance (${balanceCurrency})`}</span><span className="mt-1 block text-sm tabular-nums">{shownInitial?.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) ?? "Set balance"}</span></button>
       {[
         { label: `Current Balance (${balanceCurrency})`, value: balance?.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) ?? "—" },
-        { label: "Trading Days", value: String(new Set(report.entries.map(entry => entry.date)).size) },
+        { label: "Today's P&L", value: formatMoney(todayTotal), tone: todayTotal > 0 ? "text-profit" : todayTotal < 0 ? "text-loss" : "text-info" },
         { label: "Today's Win/Loss", value: <><span className="text-profit">{todayWins}</span><span className="text-muted-foreground"> / </span><span className="text-loss">{todayLosses}</span><span className="text-muted-foreground"> ={rows.filter(isJournalTradeEntered).length}</span></> },
         { label: "Total Win/Loss", value: <><span className="text-profit">{allWins}</span><span className="text-muted-foreground"> / </span><span className="text-loss">{allLosses}</span><span className="text-muted-foreground"> ={allRows.filter(isJournalTradeEntered).length}</span></> },
         { label: "P&L (Overall)", value: formatMoney(allRows.reduce((sum, row) => sum + row.profit, 0)), tone: allRows.reduce((sum, row) => sum + row.profit, 0) > 0 ? "text-profit" : allRows.reduce((sum, row) => sum + row.profit, 0) < 0 ? "text-loss" : "" },
