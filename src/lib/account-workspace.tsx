@@ -10,6 +10,7 @@ import type { ForwardEvaluation } from "./forward-evaluation";
 
 type Workspace = {
   paperLedgers?: Record<string, PaperLedger>;
+  paperTradeGuards?: Record<string, { entry: number; quantity: number; stop: number; target: number }>;
   paperLimits?: PaperLimits;
   paperLimitOrders?: Record<string, PaperLimitOrder[]>;
   decisionRecords?: DecisionRecord[];

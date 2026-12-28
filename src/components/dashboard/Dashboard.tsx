@@ -4,7 +4,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { useEffect, useState, type ReactNode } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Pie, PieChart, Cell } from "recharts";
 import {
-  BarChart3, LayoutDashboard, NotebookPen, LineChart, CandlestickChart, Newspaper, ListTodo, Users, PlaySquare,
+  LayoutDashboard, NotebookPen, LineChart, CandlestickChart, Newspaper, ListTodo, Users, PlaySquare,
   BookOpen, PenSquare, Settings, HelpCircle, Crown, ArrowRight, Calendar, ChevronDown, Bell, User, Coins, Wallet,
   TrendingDown, BarChart, ArrowLeftRight, Layers, Sigma, Trophy, Info, ArrowDownRight, TrendingUp, CalendarDays,
   Activity, ChevronRight, CheckCircle2, Circle, Check, Menu, X, Landmark, Building2, Rocket, ShieldCheck, LogIn, LogOut, type LucideIcon,
@@ -21,7 +21,7 @@ import { LatestNews } from "@/components/news/News";
 
 const navMain: [string, LucideIcon][] = [
   ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
-  ["Charts", CandlestickChart], ["Market Scanner", BarChart3], ["News", Newspaper], ["To-Do List", ListTodo],
+  ["Charts", CandlestickChart], ["OpenTick Trading", CandlestickChart], ["Vembit Trading", Layers], ["News", Newspaper], ["To-Do List", ListTodo],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
@@ -86,7 +86,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Market Scanner" | "Dashboard" | "Journal" | "Analytics" | "Charts" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
+type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "OpenTick Trading" | "Vembit Trading" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const [active, setActive] = useState<string>("Dashboard");

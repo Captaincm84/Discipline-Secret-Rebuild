@@ -1,4 +1,4 @@
-import type { Candle } from "./market-scanner.ts";
+import type { Candle } from "./candle.ts";
 import { emaCrossoverSignals, type StrategyRules } from "./strategy-rules.ts";
 import { tradeMetrics } from "./backtest-metrics.ts";
 

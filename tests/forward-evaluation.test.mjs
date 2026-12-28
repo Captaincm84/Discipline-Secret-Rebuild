@@ -19,12 +19,12 @@ test('forward windows use only full candles after the decision and wait for clos
 });
 
 test('longer horizons wait for every later candle before evaluation',()=>{
-  const later=Array.from({length:25},(_,i)=>({time:iso(base+i*hour),open:100,high:102,low:98,close:100+i,volume:1}));
+  const later=Array.from({length:25},(_,i)=>({time:iso(base+i*hour),open:100,high:Math.max(102,100+i),low:98,close:100+i,volume:1}));
   assert.equal(evaluateForward(record,later,hour,20,base+21*hour).status,'Waiting');
   const result=evaluateForward(record,later,hour,20,base+22*hour);
   assert.equal(result.status,'Ready');
   assert.equal(result.result.windowEnd,iso(base+22*hour));
-  assert.equal(result.result.returnPercent,21);
+  assert.ok(Math.abs(result.result.returnPercent-21)<1e-9);
 });
 
 test('missing, duplicate, legacy and skipped snapshots do not produce results',()=>{
