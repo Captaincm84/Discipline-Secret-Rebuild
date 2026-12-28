@@ -489,3 +489,15 @@
 }
 
 .water-card .water-glasses { flex-wrap:wrap; justify-content:flex-start; gap:.35rem; max-height:200px; overflow-y:auto; }
+
+@media (min-width: 1024px) {
+  .water-card .water-glasses { justify-content:flex-end; }
+}
+@media (max-width: 640px) {
+  .news-filters { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 8px; }
+  .news-priority-row { grid-column:1 / -1; width:100%; justify-content:space-between; gap:8px; }
+  .news-priority-row > div { gap:6px; }
+  .news-priority-row button { padding:8px 10px; white-space:nowrap; }
+  .news-range-controls { justify-content:flex-end; min-width:0; gap:8px; }
+  .news-range-controls select { min-width:0; padding:8px; }
+}

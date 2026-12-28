@@ -44,7 +44,7 @@ export function RelaxingExercise() {
       circleRef.current.style.transform = `scale(${snapshot.scale.toFixed(4)})`;
     }
     if (orbitRef.current) {
-      orbitRef.current.style.transform = `rotate(${Math.min(BREATH_MS, elapsedMs % CYCLE_MS) / BREATH_MS * 360}deg)`;
+      orbitRef.current.style.transform = `rotate(${Math.min(BREATH_MS, elapsedMs % CYCLE_MS) / BREATH_MS * 360 + 5}deg)`;
     }
     ringProgressAt(elapsedMs).forEach((progress, index) => {
       ringRefs.current[index]?.setAttribute("stroke-dashoffset", String(segmentLength(index) * (1 - progress)));
@@ -101,7 +101,7 @@ export function RelaxingExercise() {
     statusRef.current = "idle"; phaseRef.current = "ready"; countdownRef.current = null; cycleRef.current = 0;
     setStatus("idle"); setPhase("ready"); setCountdown(null); setCycle(0);
     if (circleRef.current) circleRef.current.style.transform = `scale(${MIN_SCALE})`;
-    if (orbitRef.current) orbitRef.current.style.transform = "rotate(0deg)";
+    if (orbitRef.current) orbitRef.current.style.transform = "rotate(5deg)";
     ringRefs.current.forEach((ring, index) => ring?.setAttribute("stroke-dashoffset", String(segmentLength(index))));
   }, []);
 
@@ -137,10 +137,10 @@ export function RelaxingExercise() {
           aria-label={status === "idle" ? "Start breathing exercise" : status === "paused" ? "Resume breathing exercise" : "Pause breathing exercise"}
           onClick={status === "idle" ? startExercise : togglePause}>
           <span ref={circleRef} className="relax-breath-circle" aria-hidden="true" />
-          <span ref={orbitRef} className="pointer-events-none absolute inset-0 rounded-full" aria-hidden="true">
+          <span ref={orbitRef} className="pointer-events-none absolute inset-0 rounded-full" style={{transform:"rotate(5deg)"}} aria-hidden="true">
             <span className="absolute -top-1 left-1/2 size-2 -translate-x-1/2 rounded-full shadow-[0_0_9px_2px_currentColor] sm:size-2.5" style={{backgroundColor: phases.find(p=>p.name.toLowerCase()===phase)?.color || phases[0].color, color: phases.find(p=>p.name.toLowerCase()===phase)?.color || phases[0].color}}/>
           </span>
-          <svg className="pointer-events-none absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
+          <svg className="pointer-events-none absolute inset-0 size-full" style={{transform:"rotate(-85deg)"}} viewBox="0 0 100 100" aria-hidden="true">
             {phases.map((p,index) => {
               const start=phases.slice(0,index).reduce((sum,phase)=>sum+phase.duration,0)/BREATH_MS*360;
               return <g key={p.name} transform={`rotate(${start} 50 50)`}>
