@@ -1,6 +1,7 @@
 import { useAccountWorkspace } from "./account-workspace";
 import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { JOURNAL_CHANGED_EVENT, isJournalTradeEntered, localDateKey, readJournalStore, type JournalTrade } from "@/lib/journal-store";
+import { JOURNAL_CHANGED_EVENT, isJournalTradeEntered, localDateKey, readJournalStore, sampleClearedForUser, type JournalTrade } from "@/lib/journal-store";
+import { withJournalSample } from "@/lib/journal-sample";
 import { startSerialPolling } from "@/lib/mt5-polling";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "@/lib/supabase";
 
@@ -31,7 +32,7 @@ export const RESET_TIME_OPTIONS = ["00:00", "02:30", "03:30", "04:30"] as const;
 
 type StoredTrade = { id: string; symbol: string; side: "buy" | "sell" | "long" | "short"; quantity: number | string | null; entry_price: number | string | null; exit_price: number | string | null; stop_loss: number | string | null; take_profit: number | string | null; trading_session: string | null; pnl: number | string | null; opened_at: string | null; closed_at: string | null; reason: string | null; confirmation: string | null; correction: string | null; exit_type: string | null };
 type StoredAccount = { id: string; account_label: string; initial_balance: number | string | null; current_balance: number | string | null; equity: number | string | null; currency: string | null; mt5_login: string | null; mt5_server: string | null; last_sync_at: string | null; trade_revision?: string | null; snapshot_sync?: string | null };
-export type JournalReportEntry = { date: string; trade: JournalTrade; openedAt?: string; entryDay?: string };
+export type JournalReportEntry = { date: string; trade: JournalTrade; isSample?: boolean; openedAt?: string; entryDay?: string };
 
 export function readJournalSource(): JournalSource {
   try { return localStorage.getItem(JOURNAL_SOURCE_KEY) === "mt5" ? "mt5" : "manual"; } catch { return "manual"; }
@@ -190,9 +191,14 @@ function useJournalReportState() {
       .sort((a, b) => a.closedAt - b.closedAt || a.row.id.localeCompare(b.row.id))
       .map(({ row }) => { const entry = toReportEntry(row, resetTime); return entry ? { ...entry, trade: { ...entry.trade, ...details.trades[`${supabaseAuth.readSession()?.user.id}:${row.id}`] } } : null; })
       .filter((row): row is JournalReportEntry => row !== null);
-    return Object.entries(readJournalStore().days).filter(([, day]) => !day.isSample).flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, trade: {...trade, session: sessionFromLocalTime(trade.time,date) || trade.session} }))).sort((a, b) => a.date.localeCompare(b.date));
+    const stored = readJournalStore();
+    const display = withJournalSample(stored, sampleClearedForUser(supabaseAuth.readSession()?.user.id || "local", stored.samplesCleared));
+    return Object.entries(display.days).flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, isSample: Boolean(day.isSample), trade: {...trade, session: sessionFromLocalTime(trade.time,date) || trade.session} }))).sort((a, b) => a.date.localeCompare(b.date));
   }, [source, resetTime, cloudTrades, manualVersion, details]);
-  const initialBalance = source === "manual" ? Object.values(readJournalStore().days).filter(day=>!day.isSample).map((day) => Number(day.initialBalance)).find((value) => Number.isFinite(value) && value > 0) ?? null : cloudAccount?.initial_balance === null || cloudAccount?.initial_balance === undefined ? null : Number(cloudAccount.initial_balance);
+  const storedDays = readJournalStore().days;
+  const realBalance = Object.values(storedDays).filter(day=>!day.isSample).map(day=>Number(day.initialBalance)).find(value=>Number.isFinite(value)&&value>0);
+  const sampleBalance = entries.some(entry=>entry.isSample) ? 5000 : null;
+  const initialBalance = source === "manual" ? realBalance ?? sampleBalance : cloudAccount?.initial_balance === null || cloudAccount?.initial_balance === undefined ? null : Number(cloudAccount.initial_balance);
   const currentBalance = source === "mt5" && cloudAccount?.current_balance !== null && cloudAccount?.current_balance !== undefined ? Number(cloudAccount.current_balance) : null;
   const currency = source === "mt5" ? cloudAccount?.currency || "" : "INR";
   const balanceKey = `${supabaseAuth.readSession()?.user.id || "local"}:${source}:${source === "mt5" ? `${cloudAccount?.mt5_login || ""}:${cloudAccount?.mt5_server || ""}` : "manual"}`;

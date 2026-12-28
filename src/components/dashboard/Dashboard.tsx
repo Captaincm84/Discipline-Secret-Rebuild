@@ -125,8 +125,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const sampleDays=Object.entries(readJournalStore().days).filter(([,d])=>d.isSample);
   const samplePending=!sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local");
   const notices:{id:string;title:string;sub:string;ago:string;tone:string}[]=[];
-  if(samplePending)notices.push({id:"sample",title:"Sample journal",sub:"Example trades are excluded from real analytics. They stay until you clear them.",ago:"Sample",tone:"text-warning"});
-  const noticeBehaviour=tradingBehaviour(journalReport.entries,journalReport.source);
+  if(samplePending)notices.push({id:"sample",title:"Sample journal",sub:"Example trades appear in analytics until you clear sample data.",ago:"Sample",tone:"text-warning"});
+  const noticeBehaviour=tradingBehaviour(journalReport.entries.filter(entry=>!entry.isSample),journalReport.source);
   const sampleBehaviour=samplePending?tradingBehaviour(sampleDays.flatMap(([date,d])=>d.rows.filter(isJournalTradeEntered).map(trade=>({date,trade}))),"manual"):{sessions:[],quick:new Set<number>()};
   for(const [scope,groups] of [["account",noticeBehaviour.sessions],["sample",sampleBehaviour.sessions]] as const){
     for(const g of groups){

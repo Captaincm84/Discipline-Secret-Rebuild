@@ -1,5 +1,5 @@
 import { useTabSwipe } from "@/lib/tab-swipe";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft, ArrowRight, CalendarDays, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -7,12 +7,33 @@ import { useAccess } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
 import { localDateKey, type JournalTrade } from "@/lib/journal-store";
 import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
+import { requestJournalDate } from "@/lib/journal-navigation";
 
 type TabName = "Performance Summary" | "Visual Analytics" | "Trades Breakdown";
 const tabs: TabName[] = ["Performance Summary", "Visual Analytics", "Trades Breakdown"];
 const money = (value: number) => (value < 0 ? "−" : value > 0 ? "+" : "") + "₹" + Math.abs(value).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const monthLabel = (month: Date) => month.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 const moveMonth = (month: Date, amount: number) => new Date(month.getFullYear(), month.getMonth() + amount, 1);
+
+function HeatmapScroller({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState(0);
+  return <>
+    <div ref={scroller} className="overflow-x-auto" onScroll={event => {
+      const element = event.currentTarget;
+      const distance = element.scrollWidth - element.clientWidth;
+      setPosition(distance > 0 ? element.scrollLeft / distance * 100 : 0);
+    }}>{children}</div>
+    <label className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground sm:hidden">
+      <span>Scroll months</span>
+      <input aria-label="Scroll heatmap horizontally" type="range" min="0" max="100" value={position} className="h-4 min-w-0 flex-1 accent-info" onChange={event => {
+        const value = Number(event.target.value);
+        setPosition(value);
+        if (scroller.current) scroller.current.scrollLeft = (scroller.current.scrollWidth - scroller.current.clientWidth) * value / 100;
+      }} />
+    </label>
+  </>;
+}
 
 function Panel({ title, children, className, badge }: { title: string; children: React.ReactNode; className?: string; badge?: React.ReactNode }) {
   return <section className={cn("min-w-0 rounded-lg border border-border bg-card p-3 sm:p-4", className)}><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold sm:text-base">{title}</h3>{badge}</div>{children}</section>;
@@ -49,16 +70,21 @@ function AnalyticsBarTable({ title, first, rows }: { title: string; first: strin
   return <Panel title={title}><div className="overflow-x-auto"><table className="w-full min-w-[350px] text-xs"><thead><tr className="text-[10px] text-muted-foreground"><th className="pb-2 text-left">{first}</th><th className="pb-2 text-right">Trades</th><th className="pb-2 text-right">Net P&amp;L</th><th className="pb-2 text-right">Win %</th></tr></thead><tbody>{rows.map((row) => <tr key={row.label} className="border-t border-border"><td className="relative overflow-hidden py-2"><span aria-hidden="true" className={cn("absolute inset-y-0 left-0 opacity-25", row.net >= 0 ? "bg-profit" : "bg-loss")} style={{ width: `${Math.max(8, row.trades / max * 100)}%` }}/><span className="relative pl-2">{row.label}</span></td><td className="text-right">{row.trades}</td><td className={cn("text-right font-semibold", row.net < 0 ? "text-loss" : "text-profit")}>{money(row.net)}</td><td className="text-right">{row.winRate.toFixed(0)}%</td></tr>)}</tbody></table>{!rows.length && <p className="py-5 text-center text-xs text-muted-foreground">No journal trades for this month.</p>}</div></Panel>;
 }
 
-export function Analytics({ onMembership }: { onMembership?: () => void }) {
-  const [active, setActive] = useState<TabName>("Performance Summary");
-  const [month, setMonth] = useState(() => { const today = new Date(); return new Date(today.getFullYear(), today.getMonth(), 1); });
-  const [heatYear, setHeatYear] = useState(() => new Date().getFullYear());
-  const [sessionPage, setSessionPage] = useState(0);
+export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () => void; onOpenJournal?: () => void }) {
   const report = useJournalReport();
+  const [active, setActive] = useState<TabName>("Performance Summary");
+  const [month, setMonth] = useState(() => {
+    const sample = report.entries.find(entry => entry.isSample);
+    const date = sample && report.entries.every(entry => entry.isSample) ? new Date(sample.date + "T12:00:00") : new Date();
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  });
+  const [heatYear, setHeatYear] = useState(() => month.getFullYear());
+  const [sessionPage, setSessionPage] = useState(0);
   const [locked, setLocked] = useState<TabName | null>(null);
   const [lockedExport, setLockedExport] = useState(false);
   const { isAdmin, plan } = useAccess();
-  const allRows = report.entries;
+  const selectedMonthPrefix = month.getFullYear() + "-" + String(month.getMonth() + 1).padStart(2, "0") + "-";
+  const allRows = useMemo(() => report.entries.filter(row => row.date.startsWith(selectedMonthPrefix)), [report.entries, selectedMonthPrefix]);
   const allDays = useMemo(() => {
     const grouped = new Map<string, JournalTrade[]>();
     allRows.forEach(({date, trade}) => grouped.set(date, [...(grouped.get(date) || []), trade]));
@@ -76,7 +102,7 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
   const todayPnl = todayRows.reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0);
   const initialBalance = report.initialBalance;
   const balanceCurrency=report.source==="mt5"?(report.currency||"USD"):"USD";
-  const currentBalance = report.source === "mt5" ? report.currentBalance : initialBalance === null ? null : initialBalance + netPnl;
+  const currentBalance = report.source === "mt5" ? report.currentBalance : initialBalance === null ? null : initialBalance + report.entries.filter(row=>row.date<=lastOfMonth).reduce((sum,row)=>sum+(Number(row.trade.profit)||0),0);
   const accountMoney = (value: number | null) => value === null ? "-" : value.toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2});
   const dailyPerformance = allDays.map(([date, day]) => ({ date, pnl: day.rows.reduce((sum, trade) => sum + (Number(trade.profit) || 0), 0), trades: day.rows.length }));
   const bestDay = dailyPerformance.length ? dailyPerformance.reduce((best, row) => row.pnl > best.pnl ? row : best) : null;
@@ -95,7 +121,7 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
   const exitGroups = groupTrades(monthRows, (trade) => trade.exit || "Not specified");
   const reasonGroups = groupTrades(monthRows, (trade) => trade.reason || "Not specified");
   const dailyRows = allDays.filter(([date]) => date >= firstOfMonth && date <= lastOfMonth).map(([date, day]) => ({ date, pnl: day.rows.reduce((sum, trade) => sum + (Number(trade.profit) || 0), 0), trades: day.rows.length }));
-  let runningEquity = (initialBalance ?? 0) + allRows.filter((row) => row.date < firstOfMonth).reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0);
+  let runningEquity = (initialBalance ?? 0) + report.entries.filter((row) => row.date < firstOfMonth).reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0);
   const equity = dailyRows.map((row) => { runningEquity += row.pnl; return { date: new Date(row.date + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }), equity: runningEquity }; });
   const calendarDays = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const calendarOffset = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
@@ -125,15 +151,15 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
         { label: `Initial Balance (${balanceCurrency})`, value: accountMoney(initialBalance) },
         { label: `Current Balance (${balanceCurrency})`, value: accountMoney(currentBalance) },
         { label: "P&L (Today)", value: todayRows.length ? money(todayPnl) : "—", tone: todayPnl > 0 ? "profit" : todayPnl < 0 ? "loss" : undefined },
-        { label: "P&L (Overall)", value: allRows.length ? money(netPnl) : "—", tone: netPnl > 0 ? "profit" : netPnl < 0 ? "loss" : undefined },
+        { label: "P&L (Selected month)", value: allRows.length ? money(netPnl) : "—", tone: netPnl > 0 ? "profit" : netPnl < 0 ? "loss" : undefined },
       ]} />
       <SummaryGroup title="Trading Activity" description="Trades and win performance" accent="text-profit" border="border-profit/60" items={[
         { label: "Trades (Today)", value: String(todayRows.length) }, { label: "Total Trades", value: String(allRows.length) },
         { label: "Profit in %", value: initialBalance && initialBalance > 0 && allRows.length ? (netPnl / initialBalance * 100).toFixed(2) + "%" : "—", tone: netPnl > 0 ? "profit" : netPnl < 0 ? "loss" : undefined },
         { label: "Win Rate", value: allRows.length ? (winners.length / allRows.length * 100).toFixed(1) + "%" : "—", tone: allRows.length ? "profit" : undefined },
       ]} />
-      <SummaryGroup title="Performance Metrics" description="Profitability and efficiency" accent="text-[#A78BFA]" border="border-[#A78BFA]/60" items={[
-        { label: "Gross Profit · all trades", value: money(grossProfit), tone: "profit" }, { label: "Gross Loss · all trades", value: money(grossLoss), tone: "loss" },
+      <SummaryGroup title="Performance Metrics" description="Selected month" accent="text-[#A78BFA]" border="border-[#A78BFA]/60" items={[
+        { label: "Gross Profit · month", value: money(grossProfit), tone: "profit" }, { label: "Gross Loss · month", value: money(grossLoss), tone: "loss" },
         { label: "Best Single Trade", value: bestTrade ? money(bestTrade.trade.profit) : "—", tone: bestTrade && bestTrade.trade.profit > 0 ? "profit" : undefined, detail: bestTrade ? `${bestTrade.trade.symbol || "Trade"} · ${bestTrade.date}` : undefined },
         { label: "Worst Single Trade", value: worstTrade ? money(worstTrade.trade.profit) : "—", tone: worstTrade && worstTrade.trade.profit < 0 ? "loss" : undefined, detail: worstTrade ? `${worstTrade.trade.symbol || "Trade"} · ${worstTrade.date}` : undefined },
       ]} />
@@ -151,8 +177,8 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6"><Metric label="Total Trades" value={String(monthRows.length)} /><Metric label="Win / Loss" value={<><span className="text-profit">{monthWins}</span><span className="text-muted-foreground"> / </span><span className="text-loss">{monthLosses}</span></>} /><Metric label="Win Rate" value={monthRows.length ? (monthWins / monthRows.length * 100).toFixed(1) + "%" : "—"} tone={monthRows.length ? "profit" : ""} /><Metric label="Net P&L" value={money(monthRows.reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0))} tone={monthRows.reduce((sum, row) => sum + (Number(row.trade.profit) || 0), 0) < 0 ? "loss" : "profit"} /><Metric label="Profit Factor" value={monthGrossLoss ? (monthGrossProfit / monthGrossLoss).toFixed(2) : monthGrossProfit ? "∞" : "—"} /><Metric label="Avg Win / Loss" value={`${money(monthWins ? monthRows.filter(({trade}) => trade.profit > 0).reduce((s,{trade}) => s + trade.profit, 0) / monthWins : 0)} / ${money(monthLosses ? monthRows.filter(({trade}) => trade.profit < 0).reduce((s,{trade}) => s + trade.profit, 0) / monthLosses : 0)}`} /></div>
       <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(260px,0.9fr)]">
         <Panel title="Win vs Loss Ratio" badge={<span className="trading-days-badge">Trading Days: {new Set(monthRows.map(row=>row.date)).size}</span>}><div className="relative mx-auto h-56 max-w-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={[{ name: "Wins", value: monthWins }, { name: "Losses", value: monthLosses }]} dataKey="value" innerRadius="65%" outerRadius="90%" stroke="none" isAnimationActive={false}><Cell fill="var(--profit)" /><Cell fill="var(--loss)" /></Pie></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><b className="text-2xl text-info">{monthWins + monthLosses ? (monthWins / (monthWins + monthLosses) * 100).toFixed(1) + "%" : "—"}</b><span className="text-xs text-muted-foreground">Win Rate</span></div></div><div className="space-y-2 text-xs"><div className="flex justify-between"><span>Trades Won</span><b className="text-profit">{monthWins}</b></div><div className="flex justify-between"><span>Trades Lost</span><b className="text-loss">{monthLosses}</b></div><div className="flex justify-between"><span>Total Trades</span><b>{monthRows.length}</b></div></div></Panel>
-        <Panel title="Monthly Heatmap"><div className="mb-2 flex items-center justify-end gap-2"><button aria-label="Previous heatmap year" onClick={() => setHeatYear((y) => y - 1)} className="rounded border border-border px-2 py-1 text-xs">‹</button><span className="rounded border border-border px-3 py-1 text-xs">{heatYear}</span><button aria-label="Next heatmap year" onClick={() => setHeatYear((y) => y + 1)} className="rounded border border-border px-2 py-1 text-xs">›</button></div><div className="overflow-x-auto"><div className="min-w-[440px]"><div className="grid grid-cols-[28px_repeat(12,minmax(0,1fr))] gap-1 text-[9px] text-muted-foreground"><span/>{"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").map((name) => <span key={name} className="text-center">{name}</span>)}</div>{["Mon","Tue","Wed","Thu","Fri"].map((day) => <div key={day} className="mt-1 grid grid-cols-[28px_repeat(12,minmax(0,1fr))] items-center gap-1 text-[9px]"><span className="text-muted-foreground">{day}</span>{Array.from({length:12},(_,m) => { const value = allRows.filter(({date}) => date.startsWith(`${heatYear}-${String(m+1).padStart(2,"0")}-`) && new Date(date+"T12:00:00").toLocaleDateString("en-US",{weekday:"short"})===day).reduce((s,{trade}) => s + trade.profit,0); const activeDay = allRows.some(({date}) => date.startsWith(`${heatYear}-${String(m+1).padStart(2,"0")}-`) && new Date(date+"T12:00:00").toLocaleDateString("en-US",{weekday:"short"})===day); return <span key={m} title={`${day} · ${monthLabel(new Date(heatYear,m,1))}: ${money(value)}`} className={cn("h-6 rounded-sm",!activeDay?"bg-muted/60":value>0?"bg-profit/80":value<0?"bg-loss/80":"bg-muted")}/>})}</div>)}</div></div><div className="mt-4 flex flex-wrap gap-3 text-[10px] text-muted-foreground"><span className="text-profit">■ Profit Day</span><span className="text-loss">■ Loss Day</span><span>■ No Trade</span></div></Panel>
-        <Panel title="Monthly P&L Calendar" className="xl:row-span-2"><div className="mb-3 flex justify-center"><MonthNav value={month} onChange={setMonth}/></div><div className="grid grid-cols-7 gap-1 text-center text-[10px] sm:gap-1.5 sm:text-xs">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <span key={day} className="py-1 text-muted-foreground">{day}</span>)}{Array.from({ length: calendarOffset }, (_, index) => <span key={"empty-" + index} />)}{Array.from({ length: calendarDays }, (_, index) => { const day = index + 1; const value = pnlByDate.get(day); return <div key={day} className={cn("flex min-h-10 flex-col items-center justify-center rounded-md border border-border bg-background p-0.5 text-[10px] sm:min-h-12 sm:text-xs", value !== undefined && (value < 0 ? "border-loss/50 bg-loss/20 text-loss" : "border-profit/50 bg-profit/20 text-profit"))}><span>{day}</span>{value !== undefined && <span className="max-w-full truncate text-[8px] sm:text-[9px]">{money(value)}</span>}</div>; })}</div><div className="mt-3 flex justify-between border-t border-border pt-2 text-[10px]"><span>Profit days <b className="text-profit">{dailyRows.filter((row) => row.pnl > 0).length}</b></span><span>Loss days <b className="text-loss">{dailyRows.filter((row) => row.pnl < 0).length}</b></span></div><div className={cn("mt-2 rounded-md border p-2 text-center text-sm", dailyRows.reduce((sum,row) => sum+row.pnl,0)<0?"border-loss/30 bg-loss/10":"border-profit/30 bg-profit/10")}>Month P&amp;L: <b className={dailyRows.reduce((sum,row) => sum+row.pnl,0)<0?"text-loss":"text-profit"}>{money(dailyRows.reduce((sum,row) => sum+row.pnl,0))}</b></div></Panel>
+        <Panel title="Monthly Heatmap"><div className="mb-2 flex items-center justify-end gap-2"><button aria-label="Previous heatmap year" onClick={() => setHeatYear((y) => y - 1)} className="rounded border border-border px-2 py-1 text-xs">‹</button><span className="rounded border border-border px-3 py-1 text-xs">{heatYear}</span><button aria-label="Next heatmap year" onClick={() => setHeatYear((y) => y + 1)} className="rounded border border-border px-2 py-1 text-xs">›</button></div><HeatmapScroller><div className="min-w-[440px]"><div className="grid grid-cols-[28px_repeat(12,minmax(0,1fr))] gap-1 text-[9px] text-muted-foreground"><span/>{"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").map((name) => <span key={name} className="text-center">{name}</span>)}</div>{["Mon","Tue","Wed","Thu","Fri"].map((day) => <div key={day} className="mt-1 grid grid-cols-[28px_repeat(12,minmax(0,1fr))] items-center gap-1 text-[9px]"><span className="text-muted-foreground">{day}</span>{Array.from({length:12},(_,m) => { const value = report.entries.filter(({date}) => date.startsWith(`${heatYear}-${String(m+1).padStart(2,"0")}-`) && new Date(date+"T12:00:00").toLocaleDateString("en-US",{weekday:"short"})===day).reduce((s,{trade}) => s + trade.profit,0); const activeDay = report.entries.some(({date}) => date.startsWith(`${heatYear}-${String(m+1).padStart(2,"0")}-`) && new Date(date+"T12:00:00").toLocaleDateString("en-US",{weekday:"short"})===day); return <span key={m} title={`${day} · ${monthLabel(new Date(heatYear,m,1))}: ${money(value)}`} className={cn("h-6 rounded-sm",!activeDay?"bg-muted/60":value>0?"bg-profit/80":value<0?"bg-loss/80":"bg-muted")}/>})}</div>)}</div></HeatmapScroller><div className="mt-4 flex flex-wrap gap-3 text-[10px] text-muted-foreground"><span className="text-profit">■ Profit Day</span><span className="text-loss">■ Loss Day</span><span>■ No Trade</span></div></Panel>
+        <Panel title="Monthly P&L Calendar" className="xl:row-span-2"><div className="mb-3 flex justify-center"><MonthNav value={month} onChange={setMonth}/></div><div className="grid grid-cols-7 gap-1 text-center text-[10px] sm:gap-1.5 sm:text-xs">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <span key={day} className="py-1 text-muted-foreground">{day}</span>)}{Array.from({ length: calendarOffset }, (_, index) => <span key={"empty-" + index} />)}{Array.from({ length: calendarDays }, (_, index) => { const day = index + 1; const value = pnlByDate.get(day); return <button type="button" key={day} aria-label={`Open journal for ${month.getFullYear()}-${String(month.getMonth()+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`} onClick={()=>{requestJournalDate(`${month.getFullYear()}-${String(month.getMonth()+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`);onOpenJournal?.();}} className={cn("flex min-h-10 flex-col items-center justify-center rounded-md border border-border bg-background p-0.5 text-[10px] hover:border-info focus-visible:ring-2 focus-visible:ring-info sm:min-h-12 sm:text-xs", value !== undefined && (value < 0 ? "border-loss/50 bg-loss/20 text-loss" : "border-profit/50 bg-profit/20 text-profit"))}><span>{day}</span>{value !== undefined && <span className="max-w-full truncate text-[8px] sm:text-[9px]">{money(value)}</span>}</button>; })}</div><div className="mt-3 flex justify-between border-t border-border pt-2 text-[10px]"><span>Profit days <b className="text-profit">{dailyRows.filter((row) => row.pnl > 0).length}</b></span><span>Loss days <b className="text-loss">{dailyRows.filter((row) => row.pnl < 0).length}</b></span></div><div className={cn("mt-2 rounded-md border p-2 text-center text-sm", dailyRows.reduce((sum,row) => sum+row.pnl,0)<0?"border-loss/30 bg-loss/10":"border-profit/30 bg-profit/10")}>Month P&amp;L: <b className={dailyRows.reduce((sum,row) => sum+row.pnl,0)<0?"text-loss":"text-profit"}>{money(dailyRows.reduce((sum,row) => sum+row.pnl,0))}</b></div></Panel>
         <Panel title="Account Growth"><div className="h-48">{equity.length ? <ResponsiveContainer width="100%" height="100%"><AreaChart data={equity} margin={{ left: 0, right: 6, top: 8 }}><defs><linearGradient id="journal-equity" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--info)" stopOpacity={0.4} /><stop offset="100%" stopColor="var(--info)" stopOpacity={0.02} /></linearGradient></defs><CartesianGrid stroke="var(--border)" vertical={false} /><XAxis dataKey="date" tick={{ fill: "var(--muted-foreground)", fontSize: 9 }} axisLine={false} tickLine={false} /><YAxis width={58} tick={{ fill: "var(--muted-foreground)", fontSize: 9 }} axisLine={false} tickLine={false} tickFormatter={(value) => "₹" + Number(value).toLocaleString("en-IN")} /><Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 6, fontSize: 12 }} formatter={(value: number) => [money(value), "Equity"]} /><Area dataKey="equity" stroke="var(--info)" fill="url(#journal-equity)" isAnimationActive={false} /></AreaChart></ResponsiveContainer> : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Add trades to see account growth.</div>}</div></Panel>
         <Panel title="Portfolio Allocation"><div className="h-48">{symbolGroups.length ? <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={symbolGroups.slice(0,6).map((row) => ({name:row.label,value:row.trades}))} dataKey="value" nameKey="name" innerRadius="42%" outerRadius="68%" label={({name,percent}) => `${name} ${Math.round((percent||0)*100)}%`} labelLine stroke="none" isAnimationActive={false}>{["var(--profit)","var(--info)","#8B5CF6","#0EA5E9","var(--warning)","var(--muted-foreground)"].map((color,index) => <Cell key={index} fill={color}/>)}</Pie></PieChart></ResponsiveContainer> : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Add symbols to see allocation.</div>}</div></Panel>
       </div>
@@ -172,6 +198,7 @@ export function Analytics({ onMembership }: { onMembership?: () => void }) {
 
   const swipe=useTabSwipe(tabs,active,chooseTab);
   return <div {...swipe} className="tab-swipe-page analytics-page space-y-4 lg:px-16 xl:px-24">
+    {report.entries.some(entry => entry.isSample) && <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">Sample trades are included for demonstration. Clear Sample Data in Journal to remove them from analytics.</p>}
     <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-between">
       <div role="tablist" aria-label="Analytics views" className="mobile-tab-group swipe-tabs basis-full min-w-0 flex-1 border-b border-border sm:basis-auto">
         {tabs.map((tab) => <button key={tab} role="tab" aria-selected={active === tab} onClick={() => chooseTab(tab)} className={cn("shrink-0 border-b-2 px-3 py-2.5 text-center text-[11px] font-medium leading-tight sm:shrink-0 sm:px-5 sm:py-3 sm:text-sm", active === tab ? "border-info text-info" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}

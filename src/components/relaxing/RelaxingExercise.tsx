@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pause, Play, RotateCcw, Wind } from "lucide-react";
+import { Wind } from "lucide-react";
 
 const INHALE_MS = 4_000;
 const HOLD_MS = 4_000;
@@ -56,7 +56,7 @@ function snapshotAt(elapsedMs: number): BreathSnapshot {
   };
 }
 
-export function RelaxingExercise({ onExit }: { onExit: () => void }) {
+export function RelaxingExercise() {
   const [status, setStatus] = useState<ExerciseStatus>("idle");
   const [phase, setPhase] = useState<BreathPhase>("ready");
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -133,19 +133,11 @@ export function RelaxingExercise({ onExit }: { onExit: () => void }) {
     }
   }, [applySnapshot, startTicker]);
 
-  const exitExercise = useCallback(() => {
-    if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
-    frameRef.current = null;
-    statusRef.current = "idle";
-    onExit();
-  }, [onExit]);
-
   useEffect(() => () => {
     if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
   }, []);
 
-  const instruction = phase === "ready" ? "READY" : phase.toUpperCase();
-  const buttonClass = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-45";
+  const instruction = phase === "ready" ? "START" : phase.toUpperCase();
 
   return (
     <section className="relax-exercise-surface relative isolate mx-auto flex min-h-[calc(100dvh-150px)] w-full max-w-5xl flex-col items-center justify-center overflow-hidden rounded-3xl border border-sky-100/10 px-4 py-7 text-center sm:px-8 sm:py-10">
@@ -170,41 +162,27 @@ export function RelaxingExercise({ onExit }: { onExit: () => void }) {
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {status === "idle" ? "Ready. Inhale for 4 seconds, hold for 4 seconds, and exhale for 5 seconds." : `${phase}, ${countdown} seconds remaining. Cycle ${cycle}. ${status === "paused" ? "Exercise paused." : "Exercise running."}`}
         </p>
-        <div className="relax-breath-orbit" aria-hidden="true">
-          <div ref={circleRef} className="relax-breath-circle">
-            <div className="relative z-10 flex h-full flex-col items-center justify-center px-4">
-              <span className="text-[0.7rem] font-bold uppercase tracking-[0.28em] text-slate-50/75 sm:text-xs">
+        <button type="button" className="relax-breath-orbit relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200"
+          aria-label={status === "idle" ? "Start breathing exercise" : status === "paused" ? "Resume breathing exercise" : "Pause breathing exercise"}
+          onClick={status === "idle" ? startExercise : togglePause}>
+          <span ref={circleRef} className="relax-breath-circle" aria-hidden="true" />
+            <span className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center text-slate-950" aria-hidden="true">
+              <span className="text-xl font-bold tracking-[0.16em] sm:text-2xl">
                 {instruction}
               </span>
-              <span className="mt-1 text-5xl font-semibold tabular-nums leading-none text-white sm:text-6xl">
-                {countdown ?? "·"}
+              {countdown !== null && <span className="mt-1 text-5xl font-bold tabular-nums leading-none sm:text-6xl">
+                {countdown}
+              </span>}
+              <span className="mt-2 text-xs font-semibold sm:text-sm">
+                {status === "paused" ? "Tap to resume" : status === "running" ? "Tap to pause" : "Tap to begin"}
               </span>
-              <span className="mt-2 text-[0.65rem] uppercase tracking-[0.2em] text-slate-50/60">
-                {status === "paused" ? "Paused" : status === "running" ? "Seconds" : "Ready when you are"}
-              </span>
-            </div>
-          </div>
-        </div>
+            </span>
+        </button>
 
         <p className="mt-4 text-sm font-medium text-slate-100/75" aria-live="polite">
           {status === "idle" ? "Inhale 4 seconds · Hold 4 seconds · Exhale 5 seconds" : status === "paused" ? `Paused during ${phase} · Cycle ${cycle}` : `Cycle ${cycle} · ${phase}`}
         </p>
 
-        <div className="mt-6 flex w-full max-w-2xl flex-wrap items-center justify-center gap-2.5 sm:mt-8 sm:gap-3">
-          <button type="button" onClick={startExercise} disabled={status !== "idle"} className={`${buttonClass} bg-sky-200 text-slate-950 hover:bg-sky-100`}>
-            <Play className="size-4" fill="currentColor" />Start Exercise
-          </button>
-          <button type="button" onClick={togglePause} disabled={status === "idle"} className={`${buttonClass} border border-white/15 bg-white/10 text-slate-50 hover:bg-white/15`}>
-            {status === "paused" ? <Play className="size-4" fill="currentColor" /> : <Pause className="size-4" fill="currentColor" />}
-            {status === "paused" ? "Resume" : "Pause"}
-          </button>
-          <button type="button" onClick={startExercise} disabled={status === "idle"} className={`${buttonClass} border border-white/15 bg-white/5 text-slate-100 hover:bg-white/10`}>
-            <RotateCcw className="size-4" />Restart
-          </button>
-          <button type="button" onClick={exitExercise} className={`${buttonClass} border border-white/10 text-slate-200/75 hover:bg-white/10 hover:text-white`}>
-            <ArrowLeft className="size-4" />Exit Exercise
-          </button>
-        </div>
       </div>
     </section>
   );

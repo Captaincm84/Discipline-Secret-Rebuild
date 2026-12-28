@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 import { emptyJournalDay, sampleClearedForUser, dismissSampleForUser, JOURNAL_CHANGED_EVENT, JOURNAL_STORAGE_KEY, readJournalStore, localDateKey, isJournalTradeEntered, type JournalDayData as JournalDay, type JournalTrade as Trade, type JournalStoreData as JournalStore } from "@/lib/journal-store";
 import { getJournalDayKey, MT5_INTERVAL_OPTIONS, RESET_TIME_OPTIONS, sessionFromLocalTime, useJournalReport } from "@/lib/journal-report";
+import { journalSampleDay as sampleDay, journalSampleTrades as seed } from "@/lib/journal-sample";
+import { JOURNAL_OPEN_DATE_KEY } from "@/lib/journal-navigation";
 
 const STORAGE_KEY = JOURNAL_STORAGE_KEY;
 const REASON_OPTIONS = ["", "Choch + FVG", "Overbought / Oversold", "LQ Sweep", "Double Candle / 2 Brk", "Harmi Brk", "Pullback", "FIB", "S/R / OB / Level", "EMA B/B"];
@@ -15,22 +17,6 @@ type JournalFilter = typeof FILTERS[number];
 const TEMPLATE_DATE = "2026-11-27";
 const mistakes = ["Overtrading", "Revenge", "Early Entries", "Qty Exceeds", "Range Trading", "Loss Recovery", "Sitting in Hope", "Cheap Trade", "Daily P/L", "Off Computer"];
 const rules = ["Gap in Trades", "Min Trades", "Focus One", "No Inbetween", "Session-Based", "Qty Control", "No Range", "No Revenge", "Quality Trades", "Stop Somewhere"];
-const seed: Trade[] = [
-  ["Sell","05:38 AM","0.08","2636.12","2639.50","2630.00",-19.52,"Manual Exit"],
-  ["Buy","05:53 AM","0.05","2634.98","2638.00","2630.00",-9.80,"Stop Loss Hit"],
-  ["Sell","06:30 AM","0.10","2637.45","2641.00","2631.00",-37.50,"Manual Exit"],
-  ["Buy","06:31 AM","0.10","2631.70","2628.00","2638.00",5.40,"Manual Exit"],
-  ["Sell","06:38 AM","0.10","2634.20","2638.00","2628.00",-49.40,"Manual Exit"],
-  ["Sell","06:50 AM","0.03","2632.10","2634.50","2629.00",-1.74,"Manual Exit"],
-  ["Buy","07:14 AM","0.05","2630.15","2626.00","2637.00",34.20,"Manual Exit"],
-  ["Sell","07:17 AM","0.05","2633.65","2636.50","2628.00",-11.25,"Stop Loss Hit"],
-  ["Buy","07:18 AM","0.05","2631.65","2628.50","2636.00",4.90,"Manual Exit"],
-  ["Buy","07:24 AM","0.05","2631.10","2629.00","2635.50",-13.40,"Manual Exit"],
-  ["Sell","07:25 AM","0.05","2630.85","2632.50","2627.50",-12.70,"Manual Exit"],
-  ["Sell","07:26 AM","0.05","2631.40","2634.00","2627.00",-20.80,"Stop Loss Hit"],
-  ["Sell","07:32 AM","0.05","2630.00","2633.50","2626.00",-16.75,"Manual Exit"],
-  ["Sell","07:45 AM","0.05","2629.95","2632.50","2625.50",-13.65,"Stop Loss Hit"],
-].map((r, i) => ({ id: i + 1, side: r[0] as Trade["side"], symbol: "XAUUSD", time: r[1] as string, qty: r[2] as string, entry: r[3] as string, exitPrice:(Number(r[3])+(r[0]==="Buy"?1:-1)*Number(r[6])/(Number(r[2])*100)).toFixed(2), sl: r[4] as string, tp: r[5] as string, session: "Tokyo", profit: r[6] as number, reason: ["Choch + FVG","Breakout","LQ Sweep","Pullback"][i%4], confirmation: ["HTF trend","Candle close","Retest confirmed"][i%3], correction: ["Early Entry","FOMO","No Confirmation","Trail SL"][i%4], exitTime: (()=>{const m=(r[1] as string).match(/(\d+):(\d+) (AM|PM)/)!;const minutes=(Number(m[1])%12+(m[3]==="PM"?12:0))*60+Number(m[2])+4+i%8;return `${String(Math.floor(minutes/60)%12||12).padStart(2,"0")}:${String(minutes%60).padStart(2,"0")} ${minutes>=720?"PM":"AM"}`;})(), exit: r[7] as string }));
 
 const CORRECTION_OPTIONS = ["", "Poor Entry", "Range Entry", "SL Illogical", "Trailing Stop", "FOMO", "Unnecessary", "No Confirmation", "Greed", "QTY Exceed"];
 const correctionAliases: Record<string, string> = {
@@ -42,7 +28,6 @@ const correctionAliases: Record<string, string> = {
 function displayCorrection(value: string) { return correctionAliases[value] || value; }
 
 const emptyDay = emptyJournalDay;
-const sampleDay = (): JournalDay => ({ ...emptyDay(), rows: seed, strategy:"Liquidity sweep + candle confirmation",selectedMistakes:["Overtrading","Early Entries"],selectedRules:["Focus One","Session-Based"],initialBalance: "5000", isSample: true });
 
 function readStore(): JournalStore {
   const stored=readJournalStore();
@@ -68,7 +53,11 @@ const blankTrade = (id: number): Trade => ({ id, side: "Buy", symbol: "", time: 
 export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Settings") => void }) {
   const [store, setStore] = useState<JournalStore>(readStore);
   const report = useJournalReport();
-  const [date, setDate] = useState(() => report.source==="manual" ? Object.keys(store.days).find(k=>store.days[k].isSample)||getJournalDayKey(new Date()) : getJournalDayKey(new Date()));
+  const [date, setDate] = useState(() => {
+    try { const requested = sessionStorage.getItem(JOURNAL_OPEN_DATE_KEY); if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested)) return requested; } catch {}
+    return report.source==="manual" ? Object.keys(store.days).find(k=>store.days[k].isSample)||getJournalDayKey(new Date()) : getJournalDayKey(new Date());
+  });
+  useEffect(() => { try { sessionStorage.removeItem(JOURNAL_OPEN_DATE_KEY); } catch {} }, []);
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 640px)").matches);
   const [optionsOpen, setOptionsOpen] = useState(false);
   useEffect(() => {
@@ -162,20 +151,20 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
   const formatBalance = (value: number | null) => value === null ? "—" : `${report.source === "mt5" && report.currency ? report.currency + " " : ""}${formatMoney(value)}`;
 
   return <div className="space-y-3">
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="Journal date and filters">
+      <button onClick={() => changeDate(-1)} aria-label="Previous day" className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-card hover:bg-surface-alt"><ArrowLeft className="size-4" /></button>
+      <label className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2"><CalendarDays className="size-4 text-info" /><input aria-label="Journal date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-full bg-transparent px-1 text-sm text-foreground outline-none" /></label>
+      <button onClick={() => changeDate(1)} aria-label="Next day" className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-card hover:bg-surface-alt"><ArrowRight className="size-4" /></button>
+      <label className="flex h-9 items-center rounded-md border border-border bg-card px-2 text-xs">
+        <select aria-label="Filter journal trades" value={filter} onChange={e => setFilter(e.target.value as JournalFilter)} className="max-w-[145px] bg-transparent font-medium outline-none">
+          {FILTERS.map(item => <option key={item} value={item}>{item}</option>)}
+        </select>
+      </label>
+    </div>
     <details className="journal-options" open={!mobile || optionsOpen} onToggle={event => { if (mobile) setOptionsOpen(event.currentTarget.open); }}>
       <summary className="journal-options-summary"><span>Journal options</span><ChevronDown className="size-4"/></summary>
-    <div className="journal-toolbar grid grid-cols-1 items-center gap-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <div className="journal-toolbar flex flex-wrap items-center gap-2">
       <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-start"><div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5" role="group" aria-label="Journal data source"><button type="button" aria-pressed={report.source === "manual"} onClick={() => {report.setSource("manual");const sample=Object.keys(store.days).find(k=>store.days[k].isSample);if(sample)setDate(sample);}} className={cn("inline-flex h-9 items-center whitespace-nowrap rounded-md border border-border px-2.5 text-xs font-medium",report.source === "manual"?"bg-primary text-primary-foreground":"bg-card text-foreground hover:bg-surface-alt")}>Manual Entry</button><details className="relative"><summary className={cn("inline-flex h-9 cursor-pointer list-none items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold",report.source==="mt5"?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><Crown className="size-3.5"/>Broker Integration</summary><div className="absolute left-0 z-20 mt-1 min-w-44 space-y-1 rounded-md border border-border bg-card p-2 shadow-lg"><button type="button" className="block w-full rounded px-2 py-2 text-left text-xs hover:bg-surface-alt" onClick={e=>{if(plan!=="Elite"&&!isAdmin) onNavigate?.("Membership"); else {report.setSource("mt5");setDate(getJournalDayKey(new Date(),report.resetTime));} e.currentTarget.closest("details")?.removeAttribute("open");}}>Use broker integration</button><button type="button" className="block w-full rounded px-2 py-2 text-left text-xs hover:bg-surface-alt" onClick={()=>{try{localStorage.setItem("discipline.settings.open-tab","Integrations");}catch{}onNavigate?.("Settings");}}>Manage brokers</button></div></details></div>{report.source === "mt5" && <label className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2 text-xs"><select aria-label="MT5 account" className="min-w-0 max-w-[180px] bg-transparent font-medium" value={report.selectedAccountId} onChange={event => report.selectMt5Account(event.target.value)}><option value="">Auto (latest synced)</option>{report.mt5Accounts.map(account => <option key={account.id} value={account.id}>{account.mt5_login} · {account.mt5_server}</option>)}</select></label>}</div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-          <button onClick={() => changeDate(-1)} aria-label="Previous day" className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-card hover:bg-surface-alt"><ArrowLeft className="size-4" /></button>
-          <label className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2"><CalendarDays className="size-4 text-info" /><input aria-label="Journal date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-full bg-transparent px-1 text-sm text-foreground outline-none" /></label>
-          <button onClick={() => changeDate(1)} aria-label="Next day" className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-card hover:bg-surface-alt"><ArrowRight className="size-4" /></button>
-          <label className="flex h-9 items-center rounded-md border border-border bg-card px-2 text-xs">
-            <select aria-label="Filter journal trades" value={filter} onChange={e => setFilter(e.target.value as JournalFilter)} className="max-w-[145px] bg-transparent font-medium outline-none">
-              {FILTERS.map(item => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
-      </div>
       <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-end">
         <label className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2 text-xs"><span className="whitespace-nowrap text-muted-foreground">Reset day</span><select aria-label="Trading day reset time" value={report.resetTime} onChange={(event)=>changeResetTime(event.target.value)} className="bg-transparent font-medium text-foreground outline-none">{RESET_TIME_OPTIONS.map((time)=>{const [hour,minute]=time.split(":").map(Number);const label=new Date(2020,0,1,hour,minute).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",hour12:true}).replace(":00","");return <option key={time} value={time}>{label}</option>;})}</select></label>
         <AIAnalysis key={report.source+":"+(report.mt5Account?.id || "none")} accountId={report.mt5Account?.id} accountLabel={report.mt5Account ? `${report.mt5Account.mt5_login} · ${report.mt5Account.mt5_server}` : undefined} onUpgrade={() => onNavigate?.("Membership")} />
