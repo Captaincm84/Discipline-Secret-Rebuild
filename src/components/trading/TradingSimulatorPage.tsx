@@ -7,7 +7,7 @@ import { paperPnl, paperFillResults } from "@/lib/paper-pnl";
 import { usePaperMarks } from "@/lib/paper-marks";
 import { activePaperVenue, applyAccountPaperFill, paperAccountCash, PAPER_CAPITAL } from "@/lib/paper-account";
 import { entryKind, entryTriggered, validPaperLevels, replayDelay } from "@/lib/paper-order";
-import { TradingViewCharts } from "@/components/tradingview/TradingViewCharts";
+import { useTabSwipe } from "@/lib/tab-swipe";
 import { loadCryptoSymbol, loadCryptoSymbolHistory, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import type { Candle } from "@/lib/candle";
 import { parseMarketCsv } from "@/lib/market-scanner";
@@ -99,7 +99,7 @@ function CandleChart({ candles, stop, target, entry, indicator, draggable, entry
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up, { once: true });
   }
-  return <div className="space-y-2"><svg viewBox="0 0 820 300" className="w-full touch-none" role="img" aria-label="Candlestick chart with draggable stop and target levels">
+  return <div className="space-y-2" data-swipe-ignore><svg viewBox="0 0 820 300" className="w-full touch-none" role="img" aria-label="Candlestick chart with draggable stop and target levels">
     {[0,1,2,3,4].map(i => { const p = low + (high - low) * i / 4; return <g key={i}><line x1="0" x2="770" y1={y(p)} y2={y(p)} stroke="currentColor" opacity=".12"/><text x="776" y={y(p)+4} fontSize="10" fill="currentColor" opacity=".7">{p.toPrecision(5)}</text></g>; })}
     {rows.map((c,i) => { const x = step * (i + .5), color = c.close >= c.open ? "#20b887" : "#ef6464"; return <g key={c.time}><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={color}/><rect x={x-step*.3} y={Math.min(y(c.open),y(c.close))} width={Math.max(1,step*.6)} height={Math.max(1,Math.abs(y(c.open)-y(c.close)))} fill={color}/></g>; })}
     {paths.map(line => <polyline key={line.label} points={line.coordinates} fill="none" stroke={line.color} strokeWidth="1.5"/>)}
@@ -133,7 +133,7 @@ export function TradingSimulatorPage() {
   const [message, setMessage] = useState("");
   const [levelDrafts, setLevelDrafts] = useState<Partial<Record<Level, string>>>({});
   const [plans, setPlans] = useState<Record<string, TradePlan>>({});
-  const [tab, setTab] = useState<"dashboard" | "trade" | "journal" | "backtest" | "charts">("dashboard");
+  const [tab, setTab] = useState<"dashboard" | "trade" | "journal" | "backtest">("dashboard");
   const [indicator, setIndicator] = useState<Indicator>("EMA 20");
   const [engineReady, setEngineReady] = useState(false);
   const [engineError, setEngineError] = useState("");
@@ -354,13 +354,14 @@ export function TradingSimulatorPage() {
     } else setPlans(current => ({ ...current, [id]: { ...plan, [which]: price, ...(which === "entry" ? { entryEdited: true } : { levelsEdited: true }) } }));
   }
   const tabs = [
-    ["dashboard", "Dashboard"], ["trade", "Paper Trade"], ["journal", "Journal (Paper Trading)"], ["backtest", "Backtest"], ["charts", "Multi Chart"],
+    ["dashboard", "Dashboard"], ["trade", "Paper Trade"], ["journal", "Journal"], ["backtest", "Backtest"],
   ] as const;
+  const swipe = useTabSwipe(tabs.map(([value])=>value), tab, setTab);
   const symbolSelect = (label: string) => <label className="text-sm">{label}<select value={symbol} onChange={e=>setSymbol(e.target.value)} className="ml-2 rounded-md border border-border bg-background px-3 py-2"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>{[...uploadedMarkets.keys()].map(x=><option key={x}>{x}</option>)}</select></label>;
   const pnlTone = (value: number) => value < 0 ? "text-loss" : "text-profit";
 
-  return <div className="space-y-4">
-    <nav aria-label="Papertrading sections" className="flex flex-wrap gap-2 border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`px-3 py-2 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
+  return <div {...swipe} className="tab-swipe-page min-w-0 space-y-4">
+    <nav aria-label="Papertrading sections" className="swipe-tabs border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`shrink-0 whitespace-nowrap px-3 py-2.5 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
 
     {tab === "dashboard" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Paper account overview</h2><p className="mt-1 text-sm text-muted-foreground">{symbol} · {loading?"Updating market mark…":`Mark ${money(mark)}`}</p></div><button onClick={()=>setTab("trade")} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open paper trade</button></div>
@@ -428,7 +429,6 @@ export function TradingSimulatorPage() {
       </div>)}
       <p role="status" className="mt-2 text-xs text-muted-foreground">{message}</p>
     </details>}
-    {tab === "charts" && <TradingViewCharts />}
     {tab === "backtest" && <><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">{symbolSelect("Backtest symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><span className="text-xs text-muted-foreground">{loading?"Loading up to 5,000 recent candles…":uploadedMarkets.has(symbol)?`${candles.length} imported candles ready`:`${candles.length} recent closed candles loaded automatically`}</span>{error&&<span role="alert" className="text-sm text-loss">{error}</span>}</div><SimpleBacktestPanel symbol={`${venue} · ${symbol}`} candles={candles} loading={loading}/></>}
   </div>;
 }

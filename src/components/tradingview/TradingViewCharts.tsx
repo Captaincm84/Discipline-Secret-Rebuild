@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Activity, CandlestickChart, CircleHelp, ExternalLink, Maximize2, Minimize2, Search } from "lucide-react";
+import { Activity, CandlestickChart, CircleHelp, Maximize2, Minimize2, Search } from "lucide-react";
+import { LocalMarketChart } from "./LocalMarketChart";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 
@@ -89,13 +90,14 @@ function TradingViewEmbed({ symbol, interval }: ChartSettings) {
   return <div className="relative h-[300px] w-full overflow-hidden bg-[#0f172a] sm:h-[340px] xl:h-[370px]">
     <div ref={containerRef} className="tradingview-widget-container h-full w-full" />
     {status !== "ready" && <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0f172a] px-5 text-center">
-      {status === "loading" ? <><Activity className="size-6 animate-pulse text-primary" /><span className="text-sm font-medium">Loading TradingView chart…</span></> : <><CandlestickChart className="size-7 text-muted-foreground" /><span className="text-sm font-medium">{symbol}</span><span className="text-xs text-muted-foreground">Chart embed is unavailable right now. Check your connection and try again.</span><a href="https://www.tradingview.com/chart/" target="_blank" rel="noreferrer" className="pointer-events-auto mt-1 inline-flex items-center gap-1 text-xs text-info hover:underline">Open TradingView <ExternalLink className="size-3" /></a></>}
+      {status === "loading" ? <><Activity className="size-6 animate-pulse text-primary" /><span className="text-sm font-medium">Loading TradingView chart…</span></> : <><CandlestickChart className="size-7 text-muted-foreground" /><span className="text-sm font-medium">{symbol}</span><span className="text-xs text-muted-foreground">Chart embed is unavailable right now. Check your connection and try again.</span></>}
     </div>}
   </div>;
 }
 
 function ChartCard({ number }: { number: number }) {
   const [fullscreen, setFullscreen] = useState(false);
+  const [legacy,setLegacy]=useState(false);
   useEffect(() => {
     if (!fullscreen) return;
     const previous = document.body.style.overflow;
@@ -107,14 +109,11 @@ function ChartCard({ number }: { number: number }) {
   const [symbol, setSymbol] = useState<string>(symbols[(number - 1) % symbols.length][0]);
   const [query, setQuery] = useState<string>(symbols[(number - 1) % symbols.length][0]);
   const [interval, setInterval] = useState("60");
-  const label = symbols.find(([value]) => value === symbol)?.[1] ?? (symbol.startsWith("NSE:") ? `${symbol.slice(4)} · NSE` : symbol);
-  const timeLabel = intervals.find(([value]) => value === interval)?.[1] ?? interval;
-  const applySymbol = (event: FormEvent) => { event.preventDefault(); const clean = query.trim().toUpperCase(); if (!clean) return; const normalized = clean.includes(":") ? clean : `NSE:${clean.replace(/\s+/g, "")}`; setSymbol(normalized); setQuery(normalized); };
+  const applySymbol = (event: FormEvent) => { event.preventDefault(); const clean = query.trim().toUpperCase(); if (!clean) return; const normalized = clean.includes(":") ? clean : `NSE:${clean.replace(/\s+/g, "")}`; setSymbol(normalized); setQuery(normalized); setLegacy(false); };
   const card = <section role={fullscreen ? "dialog" : undefined} aria-modal={fullscreen || undefined} aria-label={fullscreen ? `Chart ${number} full screen` : undefined}
     className={fullscreen ? "fixed inset-0 z-[110] flex flex-col overflow-auto bg-card p-3 sm:p-5" : "min-w-0 overflow-hidden rounded-lg border border-border bg-card"}>
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
-      <div className="min-w-0"><h2 className="truncate text-sm font-semibold">{label}</h2><p className="mt-0.5 text-[11px] text-muted-foreground">Chart {number} · {timeLabel}</p></div>
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border p-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={()=>setFullscreen(value=>!value)} aria-label={fullscreen ? `Exit Full Screen ${number}` : `Full Screen ${number}`} title={fullscreen ? "Exit Full Screen" : "Full Screen"} className="rounded-md border border-border bg-background p-2 hover:bg-surface-alt">
           {fullscreen ? <Minimize2 className="size-4"/> : <Maximize2 className="size-4"/>}
         </button>
@@ -122,7 +121,10 @@ function ChartCard({ number }: { number: number }) {
         <label className="relative"><span className="sr-only">Chart {number} timeframe</span><select aria-label={"Chart " + number + " timeframe"} value={interval} onChange={(e) => setInterval(e.target.value)} className="max-w-28 appearance-none rounded-md border border-input bg-background py-1.5 pl-2 pr-2 text-xs outline-none focus:ring-1 focus:ring-primary">{intervals.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
       </div>
     </div>
-    <div className={fullscreen ? "min-h-0 flex-1 [&>div]:h-full" : undefined}><TradingViewEmbed symbol={symbol} interval={interval} /></div>
+    <div className={fullscreen ? "min-h-0 flex-1" : undefined}>
+      {legacy ? <><button onClick={()=>setLegacy(false)} className="m-2 rounded border border-border px-2 py-1 text-xs">Return to local chart</button><TradingViewEmbed symbol={symbol} interval={interval}/></> :
+        <LocalMarketChart symbol={symbol} interval={interval} fullscreen={fullscreen} legacy={()=>setLegacy(true)}/>}
+    </div>
   </section>;
   return fullscreen ? <><div className="min-h-[300px]" aria-hidden="true"/>{createPortal(card, document.body)}</> : card;
 }
@@ -140,6 +142,6 @@ export function TradingViewCharts() {
     <div className={cn("grid min-w-0 gap-3", displayPlan === "Free" ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2", displayPlan === "Elite" && "2xl:grid-cols-3")}>
       {Array.from({ length: planInfo.charts }, (_, i) => <ChartCard key={i + 1} number={i + 1} />)}
     </div>
-    <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground"><CircleHelp className="mt-0.5 size-3.5 shrink-0" />TradingView charts are embedded from TradingView. Membership checks and account access are not connected in this frontend preview.</p>
+    <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground"><CircleHelp className="mt-0.5 size-3.5 shrink-0" />Local charts use Binance for crypto and the configured market-data connection for other instruments. The optional existing chart includes external links.</p>
   </div>;
 }

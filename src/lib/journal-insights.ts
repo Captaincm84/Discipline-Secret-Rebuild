@@ -1,5 +1,5 @@
 export type InsightEntry = {
-  date: string; entryDay?: string; openedAt?: string; isSample?: boolean;
+  date: string; entryDay?: string; openedAt?: string; isSample?: boolean; strategy?: string;
   trade: { time: string; session: string; symbol: string; qty: string; profit: number; reason: string; exit?: string; exitTime?: string; exitPrice?: string };
 };
 export type InsightGroup = { label: string; count: number; days: number; winningDays: number; wins: number; net: number; average: number; sufficient: boolean };
@@ -40,7 +40,8 @@ export function journalInsights(entries: InsightEntry[], source: "manual" | "mt5
     if (hour !== null) add(hours, String(hour).padStart(2,"0") + ":00–" + String((hour+1)%24).padStart(2,"0") + ":00", day, t.profit);
     const qty = Number(t.qty), symbol = t.symbol?.trim().toUpperCase();
     if (symbol && Number.isFinite(qty) && qty > 0) add(quantities, symbol + " · " + qty, day, t.profit);
-    if (t.reason?.trim()) add(patterns, t.reason.trim(), day, t.profit);
+    const strategy = entry.strategy?.trim() || t.reason?.trim();
+    if (strategy) add(patterns, strategy, day, t.profit);
   }
   const rows = (map: Map<string, Bucket>): InsightGroup[] => [...map].map(([label, b]) => {
     const days = b.days.size, winningDays = [...b.days.values()].filter(n=>n>0).length;

@@ -21,11 +21,11 @@ test("all replay speeds remain ordered and slower", () => {
   assert.deepEqual([1,2,3,4].map(replayDelay),[1300,650,1300/3,325]);
 });
 test("breathing phases, countdown and cycle boundaries stay synchronized", () => {
-  assert.equal(CYCLE_MS,16000);
-  assert.deepEqual([0,5000,10000,16000].map(t=>snapshotAt(t).phase),["inhale","hold","exhale","inhale"]);
-  assert.deepEqual([0,5000,10000].map(t=>snapshotAt(t).countdown),[5,5,6]);
-  assert.equal(snapshotAt(7000).scale,1); assert.equal(snapshotAt(16000).cycle,2);
-  assert.equal(snapshotAt(2500).scale,snapshotAt(18500).scale);
+  assert.equal(CYCLE_MS,14000);
+  assert.deepEqual([0,4000,8000,14000].map(t=>snapshotAt(t).phase),["inhale","hold","exhale","inhale"]);
+  assert.deepEqual([0,4000,8000].map(t=>snapshotAt(t).countdown),[4,4,6]);
+  assert.equal(snapshotAt(7000).scale,1); assert.equal(snapshotAt(14000).cycle,2);
+  assert.equal(snapshotAt(2500).scale,snapshotAt(16500).scale);
 });
 test("paper dashboard counts realized closing fills from the active account only", () => {
   const time = new Date(2026,11,28,12).toISOString();

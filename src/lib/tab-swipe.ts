@@ -8,7 +8,7 @@ export function useHorizontalSwipe(onSwipe: (direction: -1 | 1) => void) {
       start.current = null;
       if (event.touches.length !== 1) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("input,textarea,select,[contenteditable=true],[role=slider]")) return;
+      if (target?.closest("input,textarea,select,[contenteditable=true],[role=slider],[data-swipe-ignore]")) return;
       let node = target;
       while (node && node !== event.currentTarget) {
         if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return;

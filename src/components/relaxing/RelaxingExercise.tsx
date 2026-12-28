@@ -121,7 +121,7 @@ export function RelaxingExercise() {
 
       <div className="relative z-10 mt-5 flex w-full flex-1 flex-col items-center justify-center sm:mt-8">
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {status === "idle" ? "Ready. Inhale for 5 seconds, hold for 5 seconds, and exhale for 6 seconds." : `${phase}, ${countdown} seconds remaining. Cycle ${cycle}. ${status === "paused" ? "Exercise paused." : "Exercise running."}`}
+          {status === "idle" ? "Ready. Inhale for 4 seconds, hold for 4 seconds, and exhale for 6 seconds." : `${phase}, ${countdown} seconds remaining. Cycle ${cycle}. ${status === "paused" ? "Exercise paused." : "Exercise running."}`}
         </p>
         <button type="button" className="relax-breath-orbit relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200"
           aria-label={status === "idle" ? "Start breathing exercise" : status === "paused" ? "Resume breathing exercise" : "Pause breathing exercise"}
@@ -144,7 +144,7 @@ export function RelaxingExercise() {
         </button>
 
         <p className="mt-4 text-sm font-medium text-slate-100/75" aria-live="polite">
-          {status === "idle" ? "Inhale 5 seconds · Hold 5 seconds · Exhale 6 seconds" : status === "paused" ? `Paused during ${phase} · Cycle ${cycle}` : `Cycle ${cycle} · ${phase}`}
+          {status === "idle" ? "Inhale 4 seconds · Hold 4 seconds · Exhale 6 seconds" : status === "paused" ? `Paused during ${phase} · Cycle ${cycle}` : `Cycle ${cycle} · ${phase}`}
         </p>
         {status !== "idle" && <button type="button" onClick={stopExercise} className="mt-4 rounded-md border border-sky-100/30 bg-sky-100/10 px-5 py-2 text-sm font-semibold text-slate-50 hover:bg-sky-100/20">Stop</button>}
       </div>

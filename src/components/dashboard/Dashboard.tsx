@@ -21,8 +21,8 @@ import { LatestNews } from "@/components/news/News";
 import { paperAccountSummary } from "@/lib/paper-account";
 
 const navMain: [string, LucideIcon][] = [
-  ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
-  ["Charts", CandlestickChart], ["Papertrading", CandlestickChart], ["AI Analysis", Layers], ["News", Newspaper], ["To-Do List", ListTodo], ["Mind Reset", Wind],
+  ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart], ["AI Analysis", Layers],
+  ["Charts", CandlestickChart], ["Papertrading", CandlestickChart], ["News", Newspaper], ["To-Do List", ListTodo], ["Mind Reset", Wind],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],

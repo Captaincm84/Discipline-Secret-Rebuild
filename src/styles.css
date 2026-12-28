@@ -368,7 +368,7 @@
   .journal-topbar .journal-date-filters { grid-column:1 / -1; grid-row:2; margin:0; }
 }
 @media (max-width: 640px) {
-  .journal-topbar .journal-date-filters { margin-bottom:.5rem; }
+  .journal-topbar .journal-date-filters { margin-bottom:.5rem; justify-content:center; width:100%; }
   .journal-options { display:block; border:1px solid var(--border); border-radius:.75rem; background:var(--card); }
   .journal-options-summary { display:flex; width:100%; align-items:center; justify-content:space-between; gap:.5rem; padding:.7rem .85rem; cursor:pointer; font-size:.875rem; font-weight:600; }
   .journal-options-summary::-webkit-details-marker { display:none; }

@@ -5,6 +5,7 @@ import { useJournalReport } from "@/lib/journal-report";
 import { supabaseAuth } from "@/lib/supabase";
 import { useAccess } from "@/components/access/AccessContext";
 import { JournalInsights } from "./JournalInsights";
+import { JournalChat } from "./JournalChat";
 import { journalInsights } from "@/lib/journal-insights";
 
 type Result = { analysis: string; model: string; trades: number; snapshotAt: string | null; syncedAt: string | null; generatedAt?: string; nextAt?:string };
@@ -33,6 +34,7 @@ export function AIAnalysisPage({ onUpgrade, onOpenJournal }: { onUpgrade?: () =>
 }
 
 function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
+  const { plan, isAdmin, isAccessReady } = useAccess();
   const currentReport = useJournalReport();
   const accountId = currentReport.mt5Account?.id;
   const accountLabel = currentReport.mt5Account ? currentReport.mt5Account.mt5_login + " · " + currentReport.mt5Account.mt5_server : undefined;
@@ -148,7 +150,6 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
         {access === "allowed" && <>
         <p className="mt-3 text-xs text-muted-foreground">{accountLabel ? `Account: ${accountLabel}. Review the selected account across all available dates.` : "Review your manual journal across available dates. AI enhancement requires a synced MT5 account."}</p>
         {report.source === "mt5" && accountId && <p role="status" className="mt-2 text-xs text-muted-foreground">{providerStatus === "checking" ? "Checking AI enhancement connection…" : providerStatus === "ready" ? "AI provider key and model are available. Enhancement runs only when requested." : "AI enhancement is unavailable. Journal insights remain available."}</p>}
-        <JournalInsights/>
         <button disabled={!reportReady || report.loading || (report.source==="mt5"&&!accountId)} onClick={generate} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{reportReady?"Generate Analysis":"Analysis saved"}</button>{saved&&<p className="mt-2 text-xs text-muted-foreground">Generated {new Date(saved.createdAt).toLocaleString()} · Next report available {new Date(saved.createdAt+TWELVE_HOURS).toLocaleString()}</p>}
         {!generated && result&&<article className="mt-4 rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">Saved AI analysis · {result.generatedAt?new Date(result.generatedAt).toLocaleString():"previous request"}</p><div className="whitespace-pre-wrap text-sm">{result.analysis}</div></article>}
         {generated && <div className="mt-4 space-y-3">
@@ -159,7 +160,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
             ["Average Win / Loss",stats.money(stats.avgWin)+" / "+stats.money(stats.avgLoss),""],
             ["Maximum Winning Streak",String(stats.maxWin),""],["Maximum Losing Streak",String(stats.maxLoss),""]
           ].map(([label,value,sub])=><section key={label} className="rounded-lg border border-border bg-background p-3"><p className="text-xs text-muted-foreground">{label}</p><b className="mt-1 block text-lg tabular-nums text-info">{value}</b>{sub&&<p className="mt-1 text-xs text-muted-foreground">{sub}</p>}</section>)}</div>
-          <section className="rounded-lg border border-profit/35 bg-profit/5 p-4"><h3 className="font-semibold text-profit">Positive Points</h3><ul className="mt-2 space-y-1 text-sm">{stats.positive.length?stats.positive.map(x=><li key={x}>• {x}</li>):<li className="text-muted-foreground">Not enough recorded evidence of positive patterns yet.</li>}</ul></section>
+          <section className="rounded-lg border border-profit/35 bg-profit/5 p-4"><h3 className="font-semibold text-profit">Positive Points</h3><JournalInsights/></section>
           <section className="rounded-lg border border-loss/35 bg-loss/5 p-4"><h3 className="font-semibold text-loss">Negative Points</h3><ul className="mt-2 space-y-1 text-sm">{[...stats.mistakes,...stats.negative].map(x=><li key={x}>• {x}</li>)}{behaviour.quick.size>0&&<li className="text-warning">Quick Trades: {behaviour.quick.size} losing entries within {QUICK_TRADE_MINUTES} minutes of the previous close.</li>}{behaviour.sessions.length>0&&<li className="text-warning">Overtrading Warning: {behaviour.sessions.length} session-days reached 3 trades.</li>}{behaviour.sessions.filter(g=>g.losses>=3).length>0&&<li className="font-semibold text-loss">High losses: {behaviour.sessions.filter(g=>g.losses>=3).length} session-days with 3 or more losing trades.</li>}{!stats.mistakes.length&&!stats.negative.length&&!behaviour.quick.size&&!behaviour.sessions.length&&<li className="text-muted-foreground">No negative patterns identified from the available data.</li>}</ul>{behaviour.sessions.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer">Session warning details</summary><div className="mt-2 space-y-1">{behaviour.sessions.map(g=><p key={g.day+g.session}>{g.day} · {g.session}: {g.trades} trades, <span className={g.losses>=3?"font-semibold text-loss":""}>{g.losses} losses ({stats.money(g.loss)} gross loss)</span></p>)}</div></details>}</section>
           <section className="rounded-lg border-2 border-info/60 bg-info/10 p-4"><h3 className="text-lg font-bold text-info">Improvement Steps</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{behaviour.quick.size>0&&<li>Review rapid entries and record a deliberate pause and confirmation before the next entry.</li>}{behaviour.sessions.length>0&&<li>Review the session after the third entry and compare your actual activity with your planned limit.</li>}{behaviour.sessions.some(g=>g.losses>=3)&&<li>Review the losing entries separately and document which rules or conditions were present.</li>}<li>Review recorded corrections and verify the conditions behind each tagged mistake.</li><li>Compare losing patterns with profitable setups; document what was different.</li><li>Record setup confirmation and planned limits for the next session review.</li></ol></section>
           <details className="rounded-lg border border-border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer text-sm">Data limitations</summary><p className="mt-2">Only available closed trades are included. Missing annotations cannot establish trade intent, discipline or talent. Streaks follow close order; behaviour tags use MT5 entry timestamps or manual journal time. Missing entry timestamps are not guessed. These warnings are journal rules, not proof of mistakes.</p></details>
@@ -169,6 +170,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
           <p className="text-xs text-muted-foreground">Educational journal review, not investment advice. AI can make mistakes.</p>
         </div>}
         </>}
+        {isAccessReady && (plan === "Elite" || isAdmin) && <JournalChat/>}
       </section>
     </div>}
   </>;

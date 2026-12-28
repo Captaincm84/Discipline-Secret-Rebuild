@@ -32,7 +32,7 @@ export const RESET_TIME_OPTIONS = ["00:00", "02:30", "03:30", "04:30"] as const;
 
 type StoredTrade = { id: string; symbol: string; side: "buy" | "sell" | "long" | "short"; quantity: number | string | null; entry_price: number | string | null; exit_price: number | string | null; stop_loss: number | string | null; take_profit: number | string | null; trading_session: string | null; pnl: number | string | null; opened_at: string | null; closed_at: string | null; reason: string | null; confirmation: string | null; correction: string | null; exit_type: string | null };
 type StoredAccount = { id: string; account_label: string; initial_balance: number | string | null; current_balance: number | string | null; equity: number | string | null; currency: string | null; mt5_login: string | null; mt5_server: string | null; last_sync_at: string | null; trade_revision?: string | null; snapshot_sync?: string | null };
-export type JournalReportEntry = { date: string; trade: JournalTrade; isSample?: boolean; openedAt?: string; closedAt?: string; entryDay?: string };
+export type JournalReportEntry = { date: string; trade: JournalTrade; isSample?: boolean; openedAt?: string; closedAt?: string; entryDay?: string; strategy?: string };
 
 export function readJournalSource(): JournalSource {
   try { return localStorage.getItem(JOURNAL_SOURCE_KEY) === "mt5" ? "mt5" : "manual"; } catch { return "manual"; }
@@ -193,7 +193,7 @@ function useJournalReportState() {
       .filter((row): row is JournalReportEntry => row !== null);
     const stored = readJournalStore();
     const display = withJournalSample(stored, sampleClearedForUser(supabaseAuth.readSession()?.user.id || "local", stored.samplesCleared));
-    return Object.entries(display.days).flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, isSample: Boolean(day.isSample), trade: {...trade, session: sessionFromLocalTime(trade.time,date) || trade.session} }))).sort((a, b) => a.date.localeCompare(b.date));
+    return Object.entries(display.days).flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, isSample: Boolean(day.isSample), strategy: day.strategy, trade: {...trade, session: sessionFromLocalTime(trade.time,date) || trade.session} }))).sort((a, b) => a.date.localeCompare(b.date));
   }, [source, resetTime, cloudTrades, manualVersion, details]);
   const storedDays = readJournalStore().days;
   const realBalance = Object.values(storedDays).filter(day=>!day.isSample).map(day=>Number(day.initialBalance)).find(value=>Number.isFinite(value)&&value>0);
