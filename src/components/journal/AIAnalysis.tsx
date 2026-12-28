@@ -80,7 +80,8 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
-  const [enhancementConfigured, setEnhancementConfigured] = useState(false);
+  const [providerStatus, setProviderStatus] = useState<"checking" | "ready" | "unavailable">("checking");
+  const enhancementConfigured = providerStatus === "ready";
   const providerChecked = useRef(false);
   const [access, setAccess] = useState<"checking" | "allowed" | "denied" | "error">("checking");
   const request = useRef<AbortController | null>(null);
@@ -102,7 +103,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
         if (!response.ok || typeof data.allowed !== "boolean") throw new Error("Membership check failed.");
         if (!controller.signal.aborted) {
           setAccess(data.allowed ? "allowed" : "denied");
-          if(data.allowed){if (data.providerStatus) { providerChecked.current = true; setEnhancementConfigured(data.providerStatus === "ready"); } if(data.nextAt)setNextAt(Date.parse(data.nextAt));if(data.result?.analysis)setResult(data.result);}
+          if(data.allowed){if (data.providerStatus) { providerChecked.current = true; setProviderStatus(data.providerStatus === "ready" ? "ready" : "unavailable"); } if(data.nextAt)setNextAt(Date.parse(data.nextAt));if(data.result?.analysis)setResult(data.result);}
           if (!data.allowed) { setResult(null); setError(""); }
         }
       } catch {
@@ -122,7 +123,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
       const session = await analysisSession();
       const response = await fetch("/api/ai-analysis", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ question: "Return three sections only: Positive Points, Negative Points, Improvement Steps. Flag losing trades entered within 10 minutes of the previous close as Quick Trades. Flag entries within 15 minutes after a losing close as loss cooldown reviews. Use actual timestamps and highlight 3 or more session losses separately. Do not speculate about intent.", consent: true, accountId }) });
       const data = await response.json().catch(() => null);
-      if (response.status === 502 && !controller.signal.aborted) setEnhancementConfigured(false);
+      if (response.status === 502 && !controller.signal.aborted) setProviderStatus("unavailable");
       if (response.status === 403 && data?.code === "ELITE_REQUIRED") {
         if (!controller.signal.aborted) setAccess("denied");
         return;
@@ -146,6 +147,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
         {access === "error" && <p role="alert" className="mt-4 text-sm text-loss">Unable to verify your membership. Please try again shortly.</p>}
         {access === "allowed" && <>
         <p className="mt-3 text-xs text-muted-foreground">{accountLabel ? `Account: ${accountLabel}. Review the selected account across all available dates.` : "Review your manual journal across available dates. AI enhancement requires a synced MT5 account."}</p>
+        {report.source === "mt5" && accountId && <p role="status" className="mt-2 text-xs text-muted-foreground">{providerStatus === "checking" ? "Checking AI enhancement connection…" : providerStatus === "ready" ? "AI provider key and model are available. Enhancement runs only when requested." : "AI enhancement is unavailable. Journal insights remain available."}</p>}
         <JournalInsights/>
         <button disabled={!reportReady || report.loading || (report.source==="mt5"&&!accountId)} onClick={generate} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{reportReady?"Generate Analysis":"Analysis saved"}</button>{saved&&<p className="mt-2 text-xs text-muted-foreground">Generated {new Date(saved.createdAt).toLocaleString()} · Next report available {new Date(saved.createdAt+TWELVE_HOURS).toLocaleString()}</p>}
         {!generated && result&&<article className="mt-4 rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">Saved AI analysis · {result.generatedAt?new Date(result.generatedAt).toLocaleString():"previous request"}</p><div className="whitespace-pre-wrap text-sm">{result.analysis}</div></article>}
