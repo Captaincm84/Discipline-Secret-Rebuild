@@ -20,6 +20,7 @@ type Workspace = {
   marketEvents?: MarketEvent[];
   source?: "manual" | "mt5";
   accountId?: string;
+  journalResetTime?: string;
   tasks?: unknown[];
   habits?: unknown[];
   water?: Record<string, { count: number; goal: number; unit?: "glasses" | "litres" }>;
@@ -80,50 +81,64 @@ export function AccountWorkspaceProvider({ children }: { children: ReactNode }) 
   const id = supabaseAuth.readSession()?.user.id || "local";
   const [data, setData] = useState<Workspace>(() => read(id));
   const current = useRef(data);
+  const mutationVersion = useRef(0);
   const [ready, setReady] = useState(false);
   const [warning, setWarning] = useState("");
   useEffect(() => {
     let active = true;
-    let loaded = false;
+    let inFlight = false;
     const load = async () => {
-      let next = read(id);
-      if (isSupabaseConfigured && id !== "local") {
-        try {
-          const prefs = await settings(id);
-          let cloud = prefs.disciplineWorkspace as Workspace | undefined;
-          if (!cloud) {
-            // Earlier versions stored the workspace in preferences.
-            try {
-              const old = await supabaseRest<Array<{ preferences: { disciplineWorkspace?: Workspace } }>>(`user_settings?select=preferences&user_id=eq.${encodeURIComponent(id)}&limit=1`);
-              cloud = old[0]?.preferences?.disciplineWorkspace;
-            } catch { /* Older accounts may not have that column. */ }
+      if (inFlight) return;
+      inFlight = true;
+      const version = mutationVersion.current;
+      try {
+        let next = read(id);
+        if (isSupabaseConfigured && id !== "local") {
+          try {
+            await flush(id);
+            const prefs = await settings(id);
+            let cloud = prefs.disciplineWorkspace as Workspace | undefined;
+            if (!cloud) {
+              // Earlier versions stored the workspace in preferences.
+              try {
+                const old = await supabaseRest<Array<{ preferences: { disciplineWorkspace?: Workspace } }>>(`user_settings?select=preferences&user_id=eq.${encodeURIComponent(id)}&limit=1`);
+                cloud = old[0]?.preferences?.disciplineWorkspace;
+              } catch { /* Older accounts may not have that column. */ }
+            }
+            next = { ...(cloud || next), ...read(id, true) };
+            if (!prefs.disciplineWorkspace && Object.keys(next).length) {
+              write(id, { ...next, ...read(id, true) }, true);
+            }
+            await flush(id);
+            if (active) setWarning("");
+          } catch {
+            next = { ...next, ...read(id, true) };
+            if (active) setWarning("Account sync is temporarily unavailable. Your changes are kept on this device and will retry.");
           }
-          next = { ...(cloud || next), ...read(id, true) };
-          if (!prefs.disciplineWorkspace && Object.keys(next).length) {
-            write(id, { ...next, ...read(id, true) }, true);
-          }
-          await flush(id);
-          loaded = true;
-          if (active) setWarning("");
-        } catch {
-          next = { ...next, ...read(id, true) };
-          if (active) setWarning("Account sync is temporarily unavailable. Your changes are kept on this device and will retry.");
         }
+        if (!active || version !== mutationVersion.current) return;
+        if (JSON.stringify(current.current) !== JSON.stringify(next)) {
+          current.current = next; setData(next); write(id, next);
+        }
+        setReady(true);
+      } finally {
+        inFlight = false;
       }
-      if (!active) return;
-      current.current = next; setData(next); write(id, next); setReady(true);
     };
     void load();
     const retry = () => {
       if (!isSupabaseConfigured || id === "local") return;
-      if (!loaded) { void load(); return; }
-      void flush(id).then(() => { if (active) setWarning(""); }).catch(() => { if (active) setWarning("Account sync is temporarily unavailable. Your changes are kept on this device and will retry."); });
+      if (document.visibilityState === "hidden") return;
+      void load();
     };
     window.addEventListener("online", retry);
-    const timer = window.setInterval(retry, 30000);
-    return () => { active = false; window.removeEventListener("online", retry); window.clearInterval(timer); };
+    window.addEventListener("focus", retry);
+    document.addEventListener("visibilitychange", retry);
+    const timer = window.setInterval(retry, 15000);
+    return () => { active = false; window.removeEventListener("online", retry); window.removeEventListener("focus", retry); document.removeEventListener("visibilitychange", retry); window.clearInterval(timer); };
   }, [id]);
   const update = (patch: Partial<Workspace>) => {
+    mutationVersion.current++;
     const next = { ...current.current, ...patch };
     current.current = next; setData(next); write(id, next);
     if (isSupabaseConfigured && id !== "local") {

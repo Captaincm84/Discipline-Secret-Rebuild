@@ -84,7 +84,7 @@ function toReportEntry(row: StoredTrade, resetTime: string): JournalReportEntry 
 function useJournalReportState() {
   const workspace = useAccountWorkspace();
   const [source, setSource] = useState<JournalSource>(workspace.data.source || "manual");
-  const [resetTime, setResetTime] = useState(readJournalResetTime);
+  const [resetTime, setResetTime] = useState(() => workspace.data.journalResetTime || readJournalResetTime());
   const [manualVersion, setManualVersion] = useState(0);
   const [details, setDetails] = useState(readDetails);
   const [intervalSeconds, setIntervalSeconds] = useState(readMT5Interval);
@@ -95,6 +95,20 @@ function useJournalReportState() {
   const [selectedAccountId, setSelectedAccountId] = useState(workspace.data.accountId || "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const nextSource = workspace.data.source || "manual";
+    const nextAccount = workspace.data.accountId || "";
+    setSource(nextSource);
+    setSelectedAccountId(nextAccount);
+  }, [workspace.data.source, workspace.data.accountId]);
+
+  useEffect(() => {
+    const next = workspace.data.journalResetTime;
+    if (!next || !RESET_TIME_OPTIONS.includes(next as typeof RESET_TIME_OPTIONS[number])) return;
+    try { localStorage.setItem(JOURNAL_RESET_KEY, next); } catch { /* Use the saved account value for this session. */ }
+    setResetTime(next);
+  }, [workspace.data.journalResetTime]);
 
   useEffect(() => {
     const syncPreferences = () => { setResetTime(readJournalResetTime()); setIntervalSeconds(readMT5Interval()); };
@@ -166,7 +180,11 @@ function useJournalReportState() {
       }
     };
     const stop = startSerialPolling(load, intervalSeconds * 1000);
-    return () => { controller.abort(); stop(); };
+    const resume = () => { if (document.visibilityState !== "hidden") void load(); };
+    window.addEventListener("focus", resume);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => { controller.abort(); stop(); window.removeEventListener("focus", resume); window.removeEventListener("online", resume); document.removeEventListener("visibilitychange", resume); };
   }, [source, userId, intervalSeconds, selectedAccountId]);
 
   const selectMt5Account = (id: string) => { if (id === selectedAccountId) return; setCloudTrades([]); setCloudAccount(null); setSelectedAccountId(id); workspace.update({ accountId: id }); setError(""); };
@@ -177,7 +195,7 @@ function useJournalReportState() {
   const setJournalResetTime = (next: string) => {
     if (!RESET_TIME_OPTIONS.includes(next as typeof RESET_TIME_OPTIONS[number])) return;
     try { localStorage.setItem(JOURNAL_RESET_KEY, next); } catch { /* Keep the selected boundary for this page session. */ }
-    setResetTime(next); emitPreferencesChanged();
+    setResetTime(next); workspace.update({ journalResetTime: next }); emitPreferencesChanged();
   };
   const setRefreshInterval = (seconds: number) => {
     if (!MT5_INTERVAL_OPTIONS.includes(seconds as typeof MT5_INTERVAL_OPTIONS[number])) return;

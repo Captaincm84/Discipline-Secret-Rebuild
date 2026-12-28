@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, CircleHelp, Crown, Plus, Trash2, X } from "lucide-react";
 import { supabaseAuth } from "@/lib/supabase";
 import { tradingBehaviour, QUICK_TRADE_MINUTES } from "@/lib/trading-behaviour";
@@ -60,8 +60,17 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
   const report = useJournalReport();
   const [date, setDate] = useState(() => {
     try { const requested = sessionStorage.getItem(JOURNAL_OPEN_DATE_KEY); if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested)) return requested; } catch {}
-    return report.source==="manual" ? Object.keys(store.days).find(k=>store.days[k].isSample)||getJournalDayKey(new Date()) : getJournalDayKey(new Date());
+    return report.source==="manual" ? Object.keys(store.days).find(k=>store.days[k].isSample)||getJournalDayKey(new Date(), report.resetTime) : getJournalDayKey(new Date(), report.resetTime);
   });
+  const previousContext = useRef({ source: report.source, resetTime: report.resetTime });
+  useEffect(() => {
+    const previous = previousContext.current;
+    if ((report.source === "mt5" && previous.source !== "mt5" && store.days[date]?.isSample) ||
+      (previous.resetTime !== report.resetTime && date === getJournalDayKey(new Date(), previous.resetTime))) {
+      setDate(getJournalDayKey(new Date(), report.resetTime));
+    }
+    previousContext.current = { source: report.source, resetTime: report.resetTime };
+  }, [report.source, report.resetTime, date, store.days]);
   useEffect(() => { try { sessionStorage.removeItem(JOURNAL_OPEN_DATE_KEY); } catch {} }, []);
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 640px)").matches);
   const [optionsOpen, setOptionsOpen] = useState(false);
