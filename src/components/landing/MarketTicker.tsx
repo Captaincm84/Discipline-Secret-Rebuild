@@ -7,8 +7,7 @@ const symbols = [
 
 export function MarketTicker() {
   const container = useRef<HTMLDivElement>(null);
-  const viewport = useRef<HTMLDivElement>(null);
-  const paused = useRef(false);
+  const track = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [attempt, setAttempt] = useState(0);
 
@@ -28,6 +27,7 @@ export function MarketTicker() {
       colorTheme: "dark",
       isTransparent: false,
       displayMode: "regular",
+      largeChartUrl: "",
       locale: "en",
     });
     const observer = new MutationObserver(() => {
@@ -46,35 +46,34 @@ export function MarketTicker() {
   }, [attempt]);
 
   useEffect(() => {
-    const view = viewport.current;
-    if (!view || status !== "ready") return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let frame = 0, last = 0, position = view.scrollLeft, direction = 1;
+    const host = track.current;
+    if (!host || status !== "ready") return;
+    let frame = 0;
+    let last = 0;
+    let position = 0;
+    let direction = 1;
     const tick = (time: number) => {
-      const delta = last ? Math.min(50, time - last) : 0;
+      const elapsed = last ? Math.min(time - last, 100) : 0;
       last = time;
-      const max = view.scrollWidth - view.clientWidth;
-      if (paused.current || reduced.matches) position = view.scrollLeft;
-      else if (max > 0) {
-        position += direction * delta * .025;
-        if (position >= max) { position = max; direction = -1; }
-        if (position <= 0) { position = 0; direction = 1; }
-        view.scrollLeft = position;
-      }
+      const distance = Math.max(0, host.offsetWidth - (host.parentElement?.clientWidth ?? 0));
+      position += elapsed * 0.05 * direction;
+      if (position >= distance) { position = distance; direction = -1; }
+      if (position <= 0) { position = 0; direction = 1; }
+      host.style.transform = `translate3d(${-position}px, 0, 0)`;
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      host.style.transform = "";
+    };
   }, [status]);
 
   return <section aria-label="Market prices" className="min-w-0 border-b border-border bg-[#131317]">
-    <div ref={viewport} tabIndex={0} aria-label="Scrollable stock prices"
-      onPointerEnter={event=>{if(event.pointerType==="mouse")paused.current=true;}}
-      onPointerLeave={event=>{if(event.pointerType==="mouse")paused.current=false;}}
-      onPointerDown={()=>{paused.current=true;}} onPointerUp={()=>{paused.current=false;}} onPointerCancel={()=>{paused.current=false;}}
-      onFocus={()=>{paused.current=true;}} onBlur={()=>{paused.current=false;}}
-      className="w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <div ref={container} className="tradingview-widget-container min-h-10 min-w-[2200px] overflow-hidden"/>
+    <div className="w-full overflow-hidden">
+      <div ref={track} style={{ width: "max(3000px, 150vw)", willChange: "transform" }}>
+        <div ref={container} className="tradingview-widget-container min-h-12 w-full overflow-hidden"/>
+      </div>
     </div>
     {status !== "ready" && <p role="status" className="px-4 py-2 text-center text-xs text-muted-foreground">
       {status === "loading" ? "Loading market prices…" : <>TradingView market prices are currently unavailable. <button onClick={()=>setAttempt(n=>n+1)} className="text-info underline">Retry</button></>}
