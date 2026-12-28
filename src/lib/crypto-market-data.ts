@@ -21,33 +21,34 @@ export async function loadCryptoSymbol(symbol: typeof cryptoSymbols[number], int
   return parseBinanceCandles(await response.json());
 }
 
-export async function loadCryptoHistory(interval:MarketInterval,signal?:AbortSignal,count=10000):Promise<Map<string,Candle[]>> {
-  if(!Number.isInteger(count)||count<80||count>10000)throw Error("Historical candle count must be from 80 to 10,000.");
+export async function loadCryptoSymbolHistory(symbol: typeof cryptoSymbols[number], interval: MarketInterval, signal?: AbortSignal, count = 5000, fetcher: typeof fetch = fetch): Promise<Candle[]> {
+  if(!Number.isInteger(count)||count<25||count>10000)throw Error("Historical candle count must be from 25 to 10,000.");
   const endTime=Date.now()-1, duration=intervalMs[interval];
-  async function loadSymbol(symbol:typeof cryptoSymbols[number]) {
-    let cursor=endTime-duration*(count+5);
-    const raw:unknown[]=[];
-    while(cursor<=endTime && raw.length<count+5) {
-      const limit=Math.min(1000,count+5-raw.length);
-      const url=new URL("https://data-api.binance.vision/api/v3/klines");
-      url.searchParams.set("symbol",symbol);url.searchParams.set("interval",interval);
-      url.searchParams.set("startTime",String(cursor));url.searchParams.set("endTime",String(endTime));url.searchParams.set("limit",String(limit));
-      const response=await fetch(url,{signal});
-      if(!response.ok)throw Error(`Binance historical data unavailable for ${symbol} (${response.status}).`);
-      const page=await response.json();
-      if(!Array.isArray(page))throw Error("Unexpected Binance historical response.");
-      if(!page.length)break;
-      raw.push(...page);
-      const last=page.at(-1);
-      if(!Array.isArray(last)||!Number.isFinite(Number(last[0])))throw Error("Invalid Binance historical page.");
-      const next=Number(last[0])+duration;
-      if(next<=cursor)throw Error("Binance historical pagination did not advance.");
-      cursor=next;
-      if(page.length<limit)break;
-    }
-    return [symbol,parseBinanceCandles(raw).slice(-count)] as const;
+  let cursor=endTime-duration*(count+5);
+  const raw:unknown[]=[];
+  while(cursor<=endTime && raw.length<count+5) {
+    const limit=Math.min(1000,count+5-raw.length);
+    const url=new URL("https://data-api.binance.vision/api/v3/klines");
+    url.searchParams.set("symbol",symbol);url.searchParams.set("interval",interval);
+    url.searchParams.set("startTime",String(cursor));url.searchParams.set("endTime",String(endTime));url.searchParams.set("limit",String(limit));
+    const response=await fetcher(url,{signal});
+    if(!response.ok)throw Error(`Binance historical data unavailable for ${symbol} (${response.status}).`);
+    const page=await response.json();
+    if(!Array.isArray(page))throw Error("Unexpected Binance historical response.");
+    if(!page.length)break;
+    raw.push(...page);
+    const last=page.at(-1);
+    if(!Array.isArray(last)||!Number.isFinite(Number(last[0])))throw Error("Invalid Binance historical page.");
+    const next=Number(last[0])+duration;
+    if(next<=cursor)throw Error("Binance historical pagination did not advance.");
+    cursor=next;
+    if(page.length<limit)break;
   }
-  const loaded=await Promise.all(cryptoSymbols.map(loadSymbol));
+  return parseBinanceCandles(raw).slice(-count);
+}
+
+export async function loadCryptoHistory(interval:MarketInterval,signal?:AbortSignal,count=10000):Promise<Map<string,Candle[]>> {
+  const loaded=await Promise.all(cryptoSymbols.map(async symbol => [symbol,await loadCryptoSymbolHistory(symbol,interval,signal,count)] as const));
   return new Map(loaded);
 }
 

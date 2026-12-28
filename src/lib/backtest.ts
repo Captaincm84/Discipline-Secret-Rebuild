@@ -1,15 +1,18 @@
 import type { Candle } from "./candle.ts";
-import { emaCrossoverSignals, type StrategyRules } from "./strategy-rules.ts";
+import { emaCrossoverSignals, rsiThresholdSignals, type StrategyRules } from "./strategy-rules.ts";
 import { tradeMetrics } from "./backtest-metrics.ts";
 
-export type BacktestOptions = StrategyRules & { capital: number; feeBps: number; slippageBps: number; spreadBps?:number };
-export type SimulatedTrade = { entryTime: string; exitTime: string; entry: number; exit: number; pnl: number; reason: "EMA exit" | "End of data" };
+export type BacktestOptions = StrategyRules & { capital: number; feeBps: number; slippageBps: number; spreadBps?:number; strategy?: "ema" | "rsi"; rsiPeriod?: number; rsiBuyBelow?: number; rsiExitAbove?: number };
+export type SimulatedTrade = { entryTime: string; exitTime: string; entry: number; exit: number; pnl: number; reason: "EMA exit" | "RSI exit" | "End of data" };
 export function runBacktest(candles: Candle[], options: BacktestOptions) {
-  const { capital, feeBps, slippageBps, spreadBps=0 } = options;
+  const { capital, feeBps, slippageBps, spreadBps=0, strategy="ema" } = options;
   if (!Number.isFinite(capital) || capital <= 0 || ![feeBps,slippageBps,spreadBps].every(n => Number.isFinite(n) && n >= 0 && n < 1000)) throw Error("Enter positive capital and costs between 0 and 999 bps.");
-  if (candles.length < options.slow+2) throw Error("More candles are needed for these EMA periods.");
   if (candles.some(c => ![c.open,c.close].every(n => Number.isFinite(n) && n > 0))) throw Error("Invalid candle prices.");
-  const signals = emaCrossoverSignals(candles, options);
+  if (strategy !== "ema" && strategy !== "rsi") throw Error("Choose a supported strategy.");
+  const rsiPeriod = options.rsiPeriod ?? 14, rsiBuyBelow = options.rsiBuyBelow ?? 30, rsiExitAbove = options.rsiExitAbove ?? 60;
+  if (strategy === "ema" && candles.length < options.slow+2) throw Error("More candles are needed for these EMA periods.");
+  if (strategy === "rsi" && candles.length < rsiPeriod+2) throw Error("More candles are needed for this RSI period.");
+  const signals = strategy === "ema" ? emaCrossoverSignals(candles, options) : rsiThresholdSignals(candles, { period:rsiPeriod, buyBelow:rsiBuyBelow, exitAbove:rsiExitAbove });
   const fee = feeBps/10000, slip = (slippageBps+spreadBps/2)/10000;
   const executionCosts={fees:0,slippage:0,spread:0};
   function recordCosts(rawPrice:number,units:number,executionPrice:number) {
@@ -36,7 +39,7 @@ export function runBacktest(candles: Candle[], options: BacktestOptions) {
       const entry = candle.open*(1+slip), units = cash/(entry*(1+fee));
       recordCosts(candle.open,units,entry);
       position = {units,cost:cash,entry,time:candle.time}; cash = 0;
-    } else if (signal === "Exit long" && position) closePosition(candle.open,candle.time,"EMA exit");
+    } else if (signal === "Exit long" && position) closePosition(candle.open,candle.time,strategy === "ema" ? "EMA exit" : "RSI exit");
     const equity = cash + (position ? position.units*candle.close : 0);
     if (i%curveStep===0 && i<candles.length-1) equityCurve.push({time:candle.time,equity});
     peak = Math.max(peak,equity); maxDrawdown = Math.max(maxDrawdown,(peak-equity)/peak*100);
