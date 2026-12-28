@@ -1,6 +1,7 @@
 import { BrandLogo } from "@/components/BrandLogo";
 import { useState } from "react";
 import { ProductPreview } from "./ProductPreview";
+import { MarketTicker } from "./MarketTicker";
 import { useHorizontalSwipe } from "@/lib/tab-swipe";
 import { Activity, ArrowRight, BarChart3, BookOpen, BrainCircuit, CheckCircle2, ChevronLeft, ChevronRight, Crosshair, ShieldCheck, NotebookPen, ChartNoAxesCombined, CandlestickChart, Newspaper, ListTodo, Link2, BookOpenText } from "lucide-react";
 
@@ -48,6 +49,7 @@ export function LandingPage({signedIn,onPrimary,onSignIn}:{signedIn:boolean;onPr
     </nav>
   </header>
   <main id="top" style={{backgroundImage:"radial-gradient(ellipse at 85% 8%, #3D59E812, transparent 42%), linear-gradient(155deg, #131317, #171821 60%, #131317)"}}>
+   <MarketTicker/>
    <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 pb-16 pt-12 sm:px-8 lg:grid-cols-[0.85fr_1.15fr] lg:pb-24 lg:pt-20">
     <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left"><p className="mb-5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-info"><Activity className="size-4"/> Process over outcome</p><h1 className="text-4xl font-bold leading-[1.12] tracking-tight sm:text-6xl">Trade with <span className="text-info">discipline.</span><br/>Grow with clarity.</h1><p className="mt-6 max-w-lg text-base leading-7 text-muted-foreground sm:text-lg">A trading journal and discipline dashboard built to help you review your decisions, develop better habits and approach every session with intention.</p><button onClick={onPrimary} className="mt-8 inline-flex items-center gap-3 rounded-md bg-primary px-6 py-3.5 text-base font-semibold text-primary-foreground hover:brightness-110">{signedIn?"Open Dashboard":"Start Your Journal"}<ArrowRight className="size-5"/></button><p className="mt-4 text-xs text-muted-foreground">Your process. Your journal. Your progress.</p></div>
     <div className="relative rounded-2xl border border-border bg-card p-2 shadow-2xl"><div {...heroSwipe} className="hero-slide relative overflow-hidden rounded-xl"><div key={hero} className="hero-slide-content">{hero===0?<div role="img" aria-label="Focused trader reviewing a trading dashboard" className="hero-photo aspect-[4/3] bg-black sm:aspect-[16/10]" style={{backgroundImage:"url(/landing-hero.jpg)",backgroundSize:"cover",backgroundPosition:"center",backgroundRepeat:"no-repeat"}}/>:<ProductPreview journal={hero===1}/>}</div><SlideArrows previous={()=>moveHero(-1)} next={()=>moveHero(1)} label="hero preview"/></div><div className="hero-preview-tabs flex items-center justify-center gap-2 px-2 py-3">{heroNames.map((name,i)=><button key={name} onClick={()=>setHero(i)} aria-label={name} aria-current={hero===i} className={`rounded-md px-2.5 py-1.5 text-[10px] sm:text-xs ${hero===i?"bg-primary text-primary-foreground":"text-muted-foreground hover:bg-surface-alt"}`}>{name}</button>)}</div></div>
