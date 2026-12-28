@@ -274,6 +274,53 @@
 
 .planner-stat-icon, .planner-main-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 38%, transparent)); }
 
+.relax-exercise-surface {
+  background:
+    radial-gradient(ellipse at 14% 8%, rgb(147 197 253 / 11%), transparent 42%),
+    radial-gradient(ellipse at 88% 34%, rgb(196 181 253 / 10%), transparent 44%),
+    radial-gradient(ellipse at 52% 100%, rgb(167 243 208 / 9%), transparent 42%),
+    linear-gradient(145deg, #17212c, #1b1a2b 58%, #172522);
+}
+.relax-breath-orbit {
+  display: grid;
+  width: min(74vw, 360px);
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid rgb(219 234 254 / 12%);
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(255 255 255 / 4%), transparent 68%);
+  box-shadow: 0 0 90px rgb(125 211 252 / 7%), inset 0 0 60px rgb(196 181 253 / 4%);
+}
+.relax-breath-circle {
+  position: relative;
+  display: grid;
+  width: 76%;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: visible;
+  border: 1px solid rgb(224 242 254 / 35%);
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 32% 25%, rgb(255 255 255 / 40%), transparent 24%),
+    radial-gradient(circle at 68% 70%, rgb(167 243 208 / 22%), transparent 42%),
+    linear-gradient(145deg, rgb(125 211 252 / 88%), rgb(167 139 250 / 78%) 57%, rgb(134 239 172 / 75%));
+  box-shadow: 0 0 50px rgb(125 211 252 / 24%), inset 0 0 35px rgb(255 255 255 / 18%);
+  transform: scale(.62);
+  transform-origin: center;
+  will-change: transform;
+}
+.relax-breath-circle::before {
+  position: absolute;
+  z-index: 0;
+  inset: -10%;
+  border-radius: inherit;
+  background: rgb(167 205 255 / 16%);
+  content: "";
+  filter: blur(20px);
+}
+@media (max-width: 480px) {
+  .relax-breath-orbit { width: min(78vw, 320px); }
+}
 
 
 .brand-logo .brand-image { display:block; width:8.6em; max-width:100%; height:auto; }

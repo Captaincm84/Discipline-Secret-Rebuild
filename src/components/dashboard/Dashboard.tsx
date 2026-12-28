@@ -7,7 +7,7 @@ import {
   LayoutDashboard, NotebookPen, LineChart, CandlestickChart, Newspaper, ListTodo, Users, PlaySquare,
   BookOpen, PenSquare, Settings, HelpCircle, Crown, ArrowRight, Calendar, ChevronDown, Bell, User, Coins, Wallet,
   TrendingDown, BarChart, ArrowLeftRight, Layers, Sigma, Trophy, Info, ArrowDownRight, TrendingUp, CalendarDays,
-  Activity, ChevronRight, CheckCircle2, Circle, Check, Menu, X, Landmark, Building2, Rocket, ShieldCheck, LogIn, LogOut, type LucideIcon,
+  Activity, ChevronRight, CheckCircle2, Circle, Check, Menu, X, Landmark, Building2, Rocket, ShieldCheck, LogIn, LogOut, Wind, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ranges, type Range, type Priority } from "./data";
@@ -21,7 +21,7 @@ import { LatestNews } from "@/components/news/News";
 
 const navMain: [string, LucideIcon][] = [
   ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
-  ["Charts", CandlestickChart], ["OpenTick Trading", CandlestickChart], ["Vembit Trading", Layers], ["News", Newspaper], ["To-Do List", ListTodo],
+  ["Charts", CandlestickChart], ["OpenTick Trading", CandlestickChart], ["Vembit Trading", Layers], ["News", Newspaper], ["To-Do List", ListTodo], ["Relaxing Exercise", Wind],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
@@ -86,7 +86,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "OpenTick Trading" | "Vembit Trading" | "News" | "To-Do List" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
+type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "OpenTick Trading" | "Vembit Trading" | "News" | "To-Do List" | "Relaxing Exercise" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const [active, setActive] = useState<string>("Dashboard");
@@ -244,7 +244,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
   const chartData = equityLine;
   const donut = [{ v: winners.length }, { v: losers.length }];
-  const excludedGutterPages = ["Journal", "Tutorials", "Blog", "E-Book Store"];
+  const excludedGutterPages = ["Journal", "Tutorials", "Blog", "E-Book Store", "Relaxing Exercise"];
   const pageGutter = excludedGutterPages.includes(active) ? "p-4 lg:p-6" : "p-4 lg:px-10 xl:px-[72px] lg:py-6";
   const headerGutter = excludedGutterPages.includes(active) ? "lg:px-6" : "lg:px-10 xl:px-[72px]";
 

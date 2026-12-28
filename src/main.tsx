@@ -1,5 +1,6 @@
 import { AccountWorkspaceProvider } from "@/lib/account-workspace";
 import { TradingSimulatorPage } from "@/components/trading/TradingSimulatorPage";
+import { RelaxingExercise } from "@/components/relaxing/RelaxingExercise";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Dashboard } from "@/components/dashboard/Dashboard";
@@ -24,6 +25,6 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <AccessProvider><AuthGate><AccountWorkspaceProvider><JournalReportProvider><TaskAlarms/><Dashboard renderPage={(page, navigate) => page === "OpenTick Trading" ? <TradingSimulatorPage venue="OpenTick" /> : page === "Vembit Trading" ? <TradingSimulatorPage venue="Vembit" /> : page === "Journal" ? <Journal onNavigate={navigate} /> : page === "Analytics" ? <Analytics onMembership={() => navigate("Membership")} /> : page === "News" ? <News /> : page === "Charts" ? <TradingViewCharts /> : page === "To-Do List" ? <ToDoList /> : page === "Membership" ? <Membership /> : page === "Tutorials" ? <Tutorials /> : page === "E-Book Store" ? <EBookStore /> : page === "Blog" ? <Blog /> : page === "Settings" ? <Settings onNavigate={navigate} /> : page === "Admin Dashboard" ? <AdminPanel /> : <HelpSupport onMembership={() => navigate("Membership")} />} /></JournalReportProvider></AccountWorkspaceProvider></AuthGate></AccessProvider>
+    <AccessProvider><AuthGate><AccountWorkspaceProvider><JournalReportProvider><TaskAlarms/><Dashboard renderPage={(page, navigate) => page === "OpenTick Trading" ? <TradingSimulatorPage venue="OpenTick" /> : page === "Vembit Trading" ? <TradingSimulatorPage venue="Vembit" /> : page === "Relaxing Exercise" ? <RelaxingExercise onExit={() => navigate("Dashboard")} /> : page === "Journal" ? <Journal onNavigate={navigate} /> : page === "Analytics" ? <Analytics onMembership={() => navigate("Membership")} /> : page === "News" ? <News /> : page === "Charts" ? <TradingViewCharts /> : page === "To-Do List" ? <ToDoList /> : page === "Membership" ? <Membership /> : page === "Tutorials" ? <Tutorials /> : page === "E-Book Store" ? <EBookStore /> : page === "Blog" ? <Blog /> : page === "Settings" ? <Settings onNavigate={navigate} /> : page === "Admin Dashboard" ? <AdminPanel /> : <HelpSupport onMembership={() => navigate("Membership")} />} /></JournalReportProvider></AccountWorkspaceProvider></AuthGate></AccessProvider>
   </React.StrictMode>,
 );
