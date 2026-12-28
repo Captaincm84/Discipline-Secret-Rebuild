@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LayoutDashboard, CandlestickChart, NotebookText, ChartNoAxesCombined, Play, Pause, SkipBack, SkipForward, Square } from "lucide-react";
+import { Play, Pause, SkipBack, SkipForward, Square } from "lucide-react";
 import { SimpleBacktestPanel } from "@/components/trading/SimpleBacktestPanel";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
@@ -308,7 +308,7 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
   const pnlTone = (value: number) => value < 0 ? "text-loss" : "text-profit";
 
   return <div className="space-y-4">
-    <nav aria-label={`${venue} trading sections`} className="flex flex-wrap gap-2 border-b border-border">{tabs.map(([value,label])=>{const Icon={dashboard:LayoutDashboard,trade:CandlestickChart,journal:NotebookText,backtest:ChartNoAxesCombined}[value];return <button key={value} type="button" title={label} aria-label={label} onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`grid size-11 place-items-center ${tab===value?"border-b-2 border-primary text-primary":"text-muted-foreground hover:text-foreground"}`}><Icon className="size-5"/></button>;})}</nav>
+    <nav aria-label={`${venue} trading sections`} className="flex flex-wrap gap-2 border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`px-3 py-2 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
 
     {tab === "dashboard" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Paper account overview</h2><p className="mt-1 text-sm text-muted-foreground">{symbol} · {loading?"Updating market mark…":`Mark ${money(mark)}`}</p></div><button onClick={()=>setTab("trade")} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open paper trade</button></div>
