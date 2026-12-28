@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { entryKind, entryTriggered, validPaperLevels, replayDelay } from "../src/lib/paper-order.ts";
 import { activePaperVenue, paperAccountSummary, paperAccountCash, applyAccountPaperFill } from "../src/lib/paper-account.ts";
 import { createPaperLedger, applyPaperFill } from "../src/lib/paper-ledger.ts";
-import { snapshotAt, CYCLE_MS } from "../src/lib/breathing.ts";
+import { snapshotAt, CYCLE_MS, ringProgressAt } from "../src/lib/breathing.ts";
 
 test("entry directions, triggers and levels work for buy and sell", () => {
   for (const [side,entry,kind,hit,miss] of [
@@ -26,6 +26,12 @@ test("breathing phases, countdown and cycle boundaries stay synchronized", () =>
   assert.deepEqual([0,4000,8000].map(t=>snapshotAt(t).countdown),[4,4,6]);
   assert.equal(snapshotAt(7000).scale,1); assert.equal(snapshotAt(14000).cycle,2);
   assert.equal(snapshotAt(2500).scale,snapshotAt(16500).scale);
+});
+test("breathing ring fills each phase and resets on the next cycle", () => {
+  assert.deepEqual(ringProgressAt(0),[0,0,0]);
+  assert.deepEqual(ringProgressAt(6000),[1,.5,0]);
+  assert.deepEqual(ringProgressAt(11000),[1,1,.5]);
+  assert.deepEqual(ringProgressAt(14000),[0,0,0]);
 });
 test("paper dashboard counts realized closing fills from the active account only", () => {
   const time = new Date(2026,11,28,12).toISOString();

@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wind } from "lucide-react";
-import { CYCLE_MS, MIN_SCALE, snapshotAt, type BreathPhase } from "@/lib/breathing";
+import { CYCLE_MS, EXHALE_MS, HOLD_MS, INHALE_MS, MIN_SCALE, ringProgressAt, snapshotAt, type BreathPhase } from "@/lib/breathing";
 
 type ExerciseStatus = "idle" | "running" | "paused";
+const phases = [
+  { name: "Inhale", color: "#7dd3fc", duration: INHALE_MS },
+  { name: "Hold", color: "#c4b5fd", duration: HOLD_MS },
+  { name: "Exhale", color: "#86efac", duration: EXHALE_MS },
+];
+const segmentLength = (index: number) => phases[index].duration / CYCLE_MS * 100 - 2;
 
 export function RelaxingExercise() {
   const [status, setStatus] = useState<ExerciseStatus>("idle");
@@ -11,6 +17,7 @@ export function RelaxingExercise() {
   const [cycle, setCycle] = useState(0);
   const circleRef = useRef<HTMLDivElement>(null);
   const orbitRef = useRef<HTMLSpanElement>(null);
+  const ringRefs = useRef<Array<SVGCircleElement | null>>([]);
   const statusRef = useRef<ExerciseStatus>("idle");
   const elapsedRef = useRef(0);
   const startedAtRef = useRef<number | null>(null);
@@ -39,6 +46,9 @@ export function RelaxingExercise() {
     if (orbitRef.current) {
       orbitRef.current.style.transform = `rotate(${(elapsedMs % CYCLE_MS) / CYCLE_MS * 360}deg)`;
     }
+    ringProgressAt(elapsedMs).forEach((progress, index) => {
+      ringRefs.current[index]?.setAttribute("stroke-dashoffset", String(segmentLength(index) * (1 - progress)));
+    });
     return snapshot;
   }, []);
 
@@ -92,6 +102,7 @@ export function RelaxingExercise() {
     setStatus("idle"); setPhase("ready"); setCountdown(null); setCycle(0);
     if (circleRef.current) circleRef.current.style.transform = `scale(${MIN_SCALE})`;
     if (orbitRef.current) orbitRef.current.style.transform = "rotate(0deg)";
+    ringRefs.current.forEach((ring, index) => ring?.setAttribute("stroke-dashoffset", String(segmentLength(index))));
   }, []);
 
   useEffect(() => () => {
@@ -128,10 +139,19 @@ export function RelaxingExercise() {
           onClick={status === "idle" ? startExercise : togglePause}>
           <span ref={circleRef} className="relax-breath-circle" aria-hidden="true" />
           <span ref={orbitRef} className="pointer-events-none absolute inset-0 rounded-full" aria-hidden="true">
-            <span className="absolute -top-1 left-1/2 size-2 -translate-x-1/2 rounded-full bg-sky-200 shadow-[0_0_9px_3px_rgba(125,211,252,0.65)] sm:size-2.5"/>
+            <span className="absolute -top-1 left-1/2 size-2 -translate-x-1/2 rounded-full shadow-[0_0_9px_2px_currentColor] sm:size-2.5" style={{backgroundColor: phases.find(p=>p.name.toLowerCase()===phase)?.color || phases[0].color, color: phases.find(p=>p.name.toLowerCase()===phase)?.color || phases[0].color}}/>
           </span>
+          <svg className="pointer-events-none absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
+            {phases.map((p,index) => {
+              const start=phases.slice(0,index).reduce((sum,phase)=>sum+phase.duration,0)/CYCLE_MS*360;
+              return <g key={p.name} transform={`rotate(${start} 50 50)`}>
+                <circle cx="50" cy="50" r="48.8" pathLength="100" fill="none" stroke={p.color} strokeOpacity=".22" strokeWidth="1.5" strokeDasharray={`${segmentLength(index)} 100`}/>
+                <circle ref={el=>{ringRefs.current[index]=el;}} cx="50" cy="50" r="48.8" pathLength="100" fill="none" stroke={p.color} strokeWidth="1.5" strokeLinecap="round" strokeDasharray={`${segmentLength(index)} 100`} strokeDashoffset={segmentLength(index)}/>
+              </g>;
+            })}
+          </svg>
             <span className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center text-slate-950" aria-hidden="true">
-              <span className="text-xl font-bold tracking-[0.16em] sm:text-2xl">
+              <span className="text-sm font-bold tracking-[0.12em] sm:text-base">
                 {instruction}
               </span>
               {countdown !== null && <span className="mt-1 text-5xl font-bold tabular-nums leading-none sm:text-6xl">
