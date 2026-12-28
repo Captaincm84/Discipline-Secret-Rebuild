@@ -322,10 +322,9 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               <h2 className="font-semibold">Papertrading P&amp;L</h2>
               <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open <ArrowRight className="inline size-4"/></button>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="mt-3 grid grid-cols-2 gap-2">
               <Kpi icon={Coins} label="Today's P&L" value={fmt(paperSummary.todayPnl)} tone={paperSummary.todayPnl < 0 ? "loss" : paperSummary.todayPnl > 0 ? "profit" : undefined}/>
               <Kpi icon={TrendingUp} label="Total P&L" value={fmt(paperSummary.totalPnl)} tone={paperSummary.totalPnl < 0 ? "loss" : paperSummary.totalPnl > 0 ? "profit" : undefined}/>
-              <Kpi icon={Layers} label="Total Trades" value={String(paperSummary.closedTrades)}/>
             </div>
           </section>
           <section className="space-y-3">
@@ -335,7 +334,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />
             <Kpi icon={BarChart} label="P&L (Overall)" value={journalRows.length ? fmt(journalPnl) : "—"} tone={journalPnl < 0 ? "loss" : journalPnl > 0 ? "profit" : undefined} />
             <Kpi icon={ArrowLeftRight} label="Trades (Today)" value={String(dailyRows.length)} />
-            <Kpi icon={Layers} label="Total Trades" value={String(journalRows.length)} />
+            <Kpi icon={TrendingUp} label="Today's P&L" value={fmt(todayPnl)} tone={todayPnl < 0 ? "loss" : todayPnl > 0 ? "profit" : undefined} />
             <Kpi icon={TrendingUp} label="Profit in %" value={initialBalance && initialBalance > 0 ? `${(journalPnl / initialBalance * 100).toFixed(2)}%` : "—"} tone={journalPnl < 0 ? "loss" : "profit"} />
             <Kpi icon={Sigma} label="Profit Factor" value={profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞"} />
             <Kpi icon={Trophy} label="Win Rate" value={journalRows.length ? `${(winners.length / journalRows.length * 100).toFixed(1)}%` : "—"} tone={journalRows.length ? "profit" : undefined} />
