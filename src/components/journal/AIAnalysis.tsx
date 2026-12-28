@@ -4,6 +4,8 @@ import { tradingBehaviour, QUICK_TRADE_MINUTES } from "@/lib/trading-behaviour";
 import { useJournalReport } from "@/lib/journal-report";
 import { supabaseAuth } from "@/lib/supabase";
 import { useAccess } from "@/components/access/AccessContext";
+import { JournalInsights } from "./JournalInsights";
+import { journalInsights } from "@/lib/journal-insights";
 
 type Result = { analysis: string; model: string; trades: number; snapshotAt: string | null; syncedAt: string | null; generatedAt?: string; nextAt?:string };
 const TWELVE_HOURS=12*60*60*1000;
@@ -36,11 +38,10 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
   const accountLabel = currentReport.mt5Account ? currentReport.mt5Account.mt5_login + " · " + currentReport.mt5Account.mt5_server : undefined;
   const open = true;
   const report = useJournalReport();
-  const liveBehaviour=useMemo(()=>tradingBehaviour(report.entries,report.source),[report.entries,report.source]);
+  const liveBehaviour=useMemo(()=>tradingBehaviour(report.entries.filter(e=>!e.isSample),report.source),[report.entries,report.source]);
   const liveStats = useMemo(() => {
-    const trades = report.entries.map(e => e.trade);
+    const trades = report.entries.filter(e=>!e.isSample && (report.source === "mt5" || !!(e.trade.exit || e.trade.exitTime || e.trade.exitPrice || e.trade.profit))).map(e => e.trade);
     let wins = 0, losses = 0, grossWin = 0, grossLoss = 0, ws = 0, ls = 0, maxWin = 0, maxLoss = 0;
-    const groups = new Map<string, {count:number; net:number}>();
     const corrections = new Map<string, number>();
     for (const t of trades) {
       const pnl = Number(t.profit) || 0;
@@ -48,19 +49,18 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
       else if (pnl < 0) { losses++; grossLoss -= pnl; ls++; ws=0; }
       else { ws=0; ls=0; }
       maxWin=Math.max(maxWin,ws); maxLoss=Math.max(maxLoss,ls);
-      for (const label of [t.symbol && "Symbol: "+t.symbol, t.session && "Session: "+t.session, t.reason && "Setup: "+t.reason].filter(Boolean)) {
-        const g=groups.get(label)||{count:0,net:0}; g.count++; g.net+=pnl; groups.set(label,g);
-      }
       if (t.correction && !/^(none|n\/a|-)$/i.test(t.correction)) corrections.set(t.correction,(corrections.get(t.correction)||0)+1);
     }
     const money=(n:number)=>new Intl.NumberFormat("en-IN",{style:"currency",currency:report.currency||"USD",maximumFractionDigits:2}).format(n);
-    const ranked=[...groups].filter(([,g])=>g.count>=3).sort((a,b)=>b[1].net-a[1].net);
-    const positive=ranked.filter(([,g])=>g.net>0).slice(0,3).map(([label,g])=>label+" | "+money(g.net)+" ("+g.count+" trades)");
-    const negative=ranked.filter(([,g])=>g.net<0).reverse().slice(0,3).map(([label,g])=>label+" | "+money(g.net)+" ("+g.count+" trades)");
+    const insights=journalInsights(report.entries,report.source);
+    const ranked=[...insights.sessions.map(g=>({...g,label:"Session: "+g.label})),...insights.patterns.map(g=>({...g,label:"Setup: "+g.label}))].filter(g=>g.sufficient).sort((a,b)=>b.net-a.net);
+    const describe=(g:typeof ranked[number])=>g.label+" | "+money(g.net)+" ("+g.count+" trades, "+g.days+" days)";
+    const positive=ranked.filter(g=>g.net>0).slice(0,3).map(describe);
+    const negative=ranked.filter(g=>g.net<0).reverse().slice(0,3).map(describe);
     const mistakes=[...corrections].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([label,count])=>label+" ("+count+" tagged trades)");
     return {count:trades.length,wins,losses,rate:trades.length?wins/trades.length*100:0,net:grossWin-grossLoss,avgWin:wins?grossWin/wins:0,avgLoss:losses?grossLoss/losses:0,maxWin,maxLoss,positive,negative,mistakes,money};
-  }, [report.entries, report.currency]);
-  const cacheKey=`discipline.ai-report.v2:${supabaseAuth.readSession()?.user.id||"local"}:${report.source}:${accountId||"manual"}`;
+  }, [report.entries, report.currency, report.source]);
+  const cacheKey=`discipline.ai-report.v4:${supabaseAuth.readSession()?.user.id||"local"}:${report.source}:${accountId||"manual"}`;
   type SavedReport={createdAt:number;stats:Omit<typeof liveStats,"money">;behaviour:{quickCount:number;sessions:typeof liveBehaviour.sessions}};
   const readReport=():SavedReport|null=>{try{return JSON.parse(localStorage.getItem(cacheKey)||"null");}catch{return null;}};
   const [saved,setSaved]=useState<SavedReport|null>(readReport);
@@ -80,6 +80,8 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const [enhancementConfigured, setEnhancementConfigured] = useState(false);
+  const providerChecked = useRef(false);
   const [access, setAccess] = useState<"checking" | "allowed" | "denied" | "error">("checking");
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -93,12 +95,14 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
       checking = true;
       try {
         const session = await analysisSession();
-        const response = await fetch("/api/ai-analysis"+(accountId?"?accountId="+encodeURIComponent(accountId):""), { signal: controller.signal, headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
+        const params = new URLSearchParams();
+        if (accountId) { params.set("accountId", accountId); if (!providerChecked.current) params.set("checkProvider", "1"); }
+        const response = await fetch("/api/ai-analysis"+(params.size ? "?" + params : ""), { signal: controller.signal, headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
         const data = await response.json();
         if (!response.ok || typeof data.allowed !== "boolean") throw new Error("Membership check failed.");
         if (!controller.signal.aborted) {
           setAccess(data.allowed ? "allowed" : "denied");
-          if(data.allowed){if(data.nextAt)setNextAt(Date.parse(data.nextAt));if(data.result?.analysis)setResult(data.result);}
+          if(data.allowed){if (data.providerStatus) { providerChecked.current = true; setEnhancementConfigured(data.providerStatus === "ready"); } if(data.nextAt)setNextAt(Date.parse(data.nextAt));if(data.result?.analysis)setResult(data.result);}
           if (!data.allowed) { setResult(null); setError(""); }
         }
       } catch {
@@ -118,6 +122,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
       const session = await analysisSession();
       const response = await fetch("/api/ai-analysis", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ question: "Return three sections only: Positive Points, Negative Points, Improvement Steps. Flag losing trades entered within 10 minutes of the previous close as Quick Trades. Flag entries within 15 minutes after a losing close as loss cooldown reviews. Use actual timestamps and highlight 3 or more session losses separately. Do not speculate about intent.", consent: true, accountId }) });
       const data = await response.json().catch(() => null);
+      if (response.status === 502 && !controller.signal.aborted) setEnhancementConfigured(false);
       if (response.status === 403 && data?.code === "ELITE_REQUIRED") {
         if (!controller.signal.aborted) setAccess("denied");
         return;
@@ -141,6 +146,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
         {access === "error" && <p role="alert" className="mt-4 text-sm text-loss">Unable to verify your membership. Please try again shortly.</p>}
         {access === "allowed" && <>
         <p className="mt-3 text-xs text-muted-foreground">{accountLabel ? `Account: ${accountLabel}. Review the selected account across all available dates.` : "Review your manual journal across available dates. AI enhancement requires a synced MT5 account."}</p>
+        <JournalInsights/>
         <button disabled={!reportReady || report.loading || (report.source==="mt5"&&!accountId)} onClick={generate} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{reportReady?"Generate Analysis":"Analysis saved"}</button>{saved&&<p className="mt-2 text-xs text-muted-foreground">Generated {new Date(saved.createdAt).toLocaleString()} · Next report available {new Date(saved.createdAt+TWELVE_HOURS).toLocaleString()}</p>}
         {!generated && result&&<article className="mt-4 rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">Saved AI analysis · {result.generatedAt?new Date(result.generatedAt).toLocaleString():"previous request"}</p><div className="whitespace-pre-wrap text-sm">{result.analysis}</div></article>}
         {generated && <div className="mt-4 space-y-3">
@@ -155,7 +161,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
           <section className="rounded-lg border border-loss/35 bg-loss/5 p-4"><h3 className="font-semibold text-loss">Negative Points</h3><ul className="mt-2 space-y-1 text-sm">{[...stats.mistakes,...stats.negative].map(x=><li key={x}>• {x}</li>)}{behaviour.quick.size>0&&<li className="text-warning">Quick Trades: {behaviour.quick.size} losing entries within {QUICK_TRADE_MINUTES} minutes of the previous close.</li>}{behaviour.sessions.length>0&&<li className="text-warning">Overtrading Warning: {behaviour.sessions.length} session-days reached 3 trades.</li>}{behaviour.sessions.filter(g=>g.losses>=3).length>0&&<li className="font-semibold text-loss">High losses: {behaviour.sessions.filter(g=>g.losses>=3).length} session-days with 3 or more losing trades.</li>}{!stats.mistakes.length&&!stats.negative.length&&!behaviour.quick.size&&!behaviour.sessions.length&&<li className="text-muted-foreground">No negative patterns identified from the available data.</li>}</ul>{behaviour.sessions.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer">Session warning details</summary><div className="mt-2 space-y-1">{behaviour.sessions.map(g=><p key={g.day+g.session}>{g.day} · {g.session}: {g.trades} trades, <span className={g.losses>=3?"font-semibold text-loss":""}>{g.losses} losses ({stats.money(g.loss)} gross loss)</span></p>)}</div></details>}</section>
           <section className="rounded-lg border-2 border-info/60 bg-info/10 p-4"><h3 className="text-lg font-bold text-info">Improvement Steps</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{behaviour.quick.size>0&&<li>Review rapid entries and record a deliberate pause and confirmation before the next entry.</li>}{behaviour.sessions.length>0&&<li>Review the session after the third entry and compare your actual activity with your planned limit.</li>}{behaviour.sessions.some(g=>g.losses>=3)&&<li>Review the losing entries separately and document which rules or conditions were present.</li>}<li>Review recorded corrections and verify the conditions behind each tagged mistake.</li><li>Compare losing patterns with profitable setups; document what was different.</li><li>Record setup confirmation and planned limits for the next session review.</li></ol></section>
           <details className="rounded-lg border border-border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer text-sm">Data limitations</summary><p className="mt-2">Only available closed trades are included. Missing annotations cannot establish trade intent, discipline or talent. Streaks follow close order; behaviour tags use MT5 entry timestamps or manual journal time. Missing entry timestamps are not guessed. These warnings are journal rules, not proof of mistakes.</p></details>
-          <div className="flex flex-wrap items-center gap-2"><button disabled={loading || !accountId || !aiReady} onClick={()=>void analyze()} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{loading&&<LoaderCircle className="size-4 animate-spin"/>}{loading?"Analyzing…":"Enhance with AI"}</button><span className="text-xs text-muted-foreground">Optional · one request per 12 hours · sends up to 200 recent trades to OpenRouter</span></div>
+          {enhancementConfigured && report.source === "mt5" && accountId ? <div className="flex flex-wrap items-center gap-2"><button disabled={loading || !aiReady} onClick={()=>void analyze()} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{loading&&<LoaderCircle className="size-4 animate-spin"/>}{loading?"Analyzing...":"Enhance with AI"}</button><span className="text-xs text-muted-foreground">Optional: sends up to 200 recent MT5 trades, session and setup labels to OpenRouter, at most once per 12 hours.</span></div> : <p className="text-xs text-muted-foreground">AI enhancement requires a configured provider and a synced MT5 account. Journal insights remain available above.</p>}
           {error && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">{error}</p>}
           {nextAt>clock&&<p className="text-xs text-muted-foreground">Next AI enhancement: {new Date(nextAt).toLocaleString()}</p>}{result && <article className="rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">{result.model} · {result.trades} closed trades</p><div className="whitespace-pre-wrap text-sm leading-relaxed">{result.analysis}</div></article>}
           <p className="text-xs text-muted-foreground">Educational journal review, not investment advice. AI can make mistakes.</p>

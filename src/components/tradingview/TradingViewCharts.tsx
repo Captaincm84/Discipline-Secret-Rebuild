@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Activity, CandlestickChart, CircleHelp, ExternalLink, Search, Sparkles } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Activity, CandlestickChart, CircleHelp, ExternalLink, Maximize2, Minimize2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 
@@ -94,22 +95,36 @@ function TradingViewEmbed({ symbol, interval }: ChartSettings) {
 }
 
 function ChartCard({ number }: { number: number }) {
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!fullscreen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setFullscreen(false); };
+    window.addEventListener("keydown", close);
+    return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", close); };
+  }, [fullscreen]);
   const [symbol, setSymbol] = useState<string>(symbols[(number - 1) % symbols.length][0]);
   const [query, setQuery] = useState<string>(symbols[(number - 1) % symbols.length][0]);
   const [interval, setInterval] = useState("60");
   const label = symbols.find(([value]) => value === symbol)?.[1] ?? (symbol.startsWith("NSE:") ? `${symbol.slice(4)} · NSE` : symbol);
   const timeLabel = intervals.find(([value]) => value === interval)?.[1] ?? interval;
   const applySymbol = (event: FormEvent) => { event.preventDefault(); const clean = query.trim().toUpperCase(); if (!clean) return; const normalized = clean.includes(":") ? clean : `NSE:${clean.replace(/\s+/g, "")}`; setSymbol(normalized); setQuery(normalized); };
-  return <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+  const card = <section role={fullscreen ? "dialog" : undefined} aria-modal={fullscreen || undefined} aria-label={fullscreen ? `Chart ${number} full screen` : undefined}
+    className={fullscreen ? "fixed inset-0 z-[110] flex flex-col overflow-auto bg-card p-3 sm:p-5" : "min-w-0 overflow-hidden rounded-lg border border-border bg-card"}>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
       <div className="min-w-0"><h2 className="truncate text-sm font-semibold">{label}</h2><p className="mt-0.5 text-[11px] text-muted-foreground">Chart {number} · {timeLabel}</p></div>
       <div className="flex items-center gap-2">
+        <button type="button" onClick={()=>setFullscreen(value=>!value)} aria-label={fullscreen ? `Exit Full Screen ${number}` : `Full Screen ${number}`} title={fullscreen ? "Exit Full Screen" : "Full Screen"} className="rounded-md border border-border bg-background p-2 hover:bg-surface-alt">
+          {fullscreen ? <Minimize2 className="size-4"/> : <Maximize2 className="size-4"/>}
+        </button>
         <form onSubmit={applySymbol} className="flex min-w-0 items-center gap-1"><label><span className="sr-only">Search symbol for chart {number}</span><input list={`chart-symbols-${number}`} aria-label={`Search symbol for chart ${number}`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search NSE stocks or symbol" className="w-36 rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary sm:w-48"/><datalist id={`chart-symbols-${number}`}>{symbols.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</datalist></label><button aria-label={`Apply symbol to chart ${number}`} className="rounded-md border border-border bg-background p-1.5 hover:bg-surface-alt"><Search className="size-3.5"/></button></form>
         <label className="relative"><span className="sr-only">Chart {number} timeframe</span><select aria-label={"Chart " + number + " timeframe"} value={interval} onChange={(e) => setInterval(e.target.value)} className="max-w-28 appearance-none rounded-md border border-input bg-background py-1.5 pl-2 pr-2 text-xs outline-none focus:ring-1 focus:ring-primary">{intervals.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
       </div>
     </div>
-    <TradingViewEmbed symbol={symbol} interval={interval} />
+    <div className={fullscreen ? "min-h-0 flex-1 [&>div]:h-full" : undefined}><TradingViewEmbed symbol={symbol} interval={interval} /></div>
   </section>;
+  return fullscreen ? <><div className="min-h-[300px]" aria-hidden="true"/>{createPortal(card, document.body)}</> : card;
 }
 
 export function TradingViewCharts() {

@@ -5,15 +5,17 @@ import { useAccountWorkspace } from "@/lib/account-workspace";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
 import { paperPnl, paperFillResults } from "@/lib/paper-pnl";
 import { usePaperMarks } from "@/lib/paper-marks";
+import { activePaperVenue, applyAccountPaperFill, paperAccountCash, PAPER_CAPITAL } from "@/lib/paper-account";
+import { entryKind, entryTriggered, validPaperLevels, replayDelay } from "@/lib/paper-order";
+import { TradingViewCharts } from "@/components/tradingview/TradingViewCharts";
 import { loadCryptoSymbol, loadCryptoSymbolHistory, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import type { Candle } from "@/lib/candle";
 import { parseMarketCsv } from "@/lib/market-scanner";
 import { stochasticRsi } from "@/lib/technical-indicators";
 
-type Venue = "OpenTick" | "Vembit";
 type Guard = { entry: number; quantity: number; stop: number; target: number; side?: "Buy" | "Sell"; replayTime?: string };
 type Level = "entry" | "stop" | "target";
-type TradePlan = Record<Level, number> & { entryEdited?: boolean };
+type TradePlan = Record<Level, number> & { entryEdited?: boolean; levelsEdited?: boolean };
 type EngineBar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type IndicatorPoint = { t: number; v: number };
 type OpenTickEngine = {
@@ -24,7 +26,7 @@ type OpenTickEngine = {
 };
 declare global { interface Window { OT?: OpenTickEngine } }
 type Indicator = "EMA 20" | "SMA 20" | "Bollinger Bands" | "VWAP" | "RSI 14" | "Stochastic RSI";
-const keyFor = (venue: Venue, symbol: string) => `${venue}:${symbol}`;
+const keyFor = (venue: string, symbol: string) => `${venue}:${symbol}`;
 const money = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
 function SummaryCards({ items, columns = "sm:grid-cols-4" }: { items: Array<{ label: string; value: string; color: string }>; columns?: string }) {
@@ -116,11 +118,9 @@ function CandleChart({ candles, stop, target, entry, indicator, draggable, entry
 
 export function TradingSimulatorPage() {
   const { data, update } = useAccountWorkspace();
-  const [venue, setVenue] = useState<Venue>("OpenTick");
-  const [setupSide, setSetupSide] = useState<"Buy" | "Sell">("Buy");
+  const venue = activePaperVenue(data.paperLedgers);
   const [replaySpeed, setReplaySpeed] = useState<1 | 2 | 3 | 4>(1);
   const marks = usePaperMarks(data.paperLedgers);
-  const hasLegacy = Object.keys(data.paperLedgers || {}).some(key => key.startsWith("Vembit:"));
   const [symbol, setSymbol] = useState("BTCUSDT");
   const [interval, setInterval] = useState<MarketInterval>("1h");
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -133,7 +133,7 @@ export function TradingSimulatorPage() {
   const [message, setMessage] = useState("");
   const [levelDrafts, setLevelDrafts] = useState<Partial<Record<Level, string>>>({});
   const [plans, setPlans] = useState<Record<string, TradePlan>>({});
-  const [tab, setTab] = useState<"dashboard" | "trade" | "journal" | "backtest">("dashboard");
+  const [tab, setTab] = useState<"dashboard" | "trade" | "journal" | "backtest" | "charts">("dashboard");
   const [indicator, setIndicator] = useState<Indicator>("EMA 20");
   const [engineReady, setEngineReady] = useState(false);
   const [engineError, setEngineError] = useState("");
@@ -143,7 +143,7 @@ export function TradingSimulatorPage() {
   const [chartFullscreen, setChartFullscreen] = useState(false);
   const guards = data.paperTradeGuards as Record<string, Guard> | undefined;
   const id = keyFor(venue, symbol);
-  const ledger = data.paperLedgers?.[id] || createPaperLedger(10000);
+  const ledger = data.paperLedgers?.[id] || createPaperLedger(PAPER_CAPITAL);
   const last = candles.at(-1);
   const chartCandles = replayIndex === null ? candles : candles.slice(0, replayIndex + 1);
   const defaultReplayStart = Math.max(0, candles.length - 65);
@@ -151,15 +151,17 @@ export function TradingSimulatorPage() {
   const guard = guards?.[id];
   const pending = data.paperPendingEntries?.[id];
   const mark = replayIndex !== null ? (chartCandles.at(-1)?.close ?? 0) : (marketPrice ?? marks.positions.find(p => p.key === id)?.mark ?? last?.close ?? 0);
-  const plan = plans[id] ?? { entry: mark, stop: mark * (setupSide === "Buy" ? .98 : 1.02), target: mark * (setupSide === "Buy" ? 1.04 : .96) };
-  const activeSetupSide = plan.stop > plan.entry ? "Sell" : "Buy";
+  const savedPlan = plans[id];
+  const plan: TradePlan = savedPlan ? { ...savedPlan, entry: savedPlan.entryEdited ? savedPlan.entry : mark }
+    : { entry: mark, stop: mark * .98, target: mark * 1.04 };
   const levels = guard ?? pending ?? plan;
   const pnl = mark > 0 ? paperPnl(ledger, mark) : { unrealized: 0, realized: 0 } as ReturnType<typeof paperPnl>;
   const riskReward = guard && guard.stop !== guard.entry ? Math.abs((guard.target - guard.entry) / (guard.entry - guard.stop)) : 0;
   const isCrypto = ["BTCUSDT", "ETHUSDT", "SOLUSDT"].includes(symbol);
   const accountPositions = marks.positions.filter(p => p.key.startsWith(venue + ":"));
-  const accountCash = accountPositions.length ? accountPositions.reduce((sum, p) => sum + p.ledger.cash, 0) : ledger.cash;
-  const equity = accountPositions.length ? accountPositions.reduce((sum, p) => sum + p.ledger.cash + p.ledger.units * (p.key === id ? mark : p.mark), 0) : ledger.cash + ledger.units * mark;
+  const accountCash = paperAccountCash(data.paperLedgers, venue);
+  const accountMarks = Object.fromEntries(marks.positions.map(p=>[p.key, p.key === id && mark > 0 ? mark : p.mark]));
+  const equity = accountCash + accountPositions.reduce((sum, p) => sum + p.ledger.units * accountMarks[p.key], 0);
   const accountValue = equity - accountCash;
   const accountRealized = accountPositions.reduce((sum, p) => sum + p.realized, 0);
   const accountRunning = accountPositions.reduce((sum, p) => sum + (p.key === id && mark > 0 ? pnl.unrealized : p.unrealized), 0);
@@ -169,16 +171,24 @@ export function TradingSimulatorPage() {
       const { results } = paperFillResults(account);
       return account.fills.map((fill, index) => ({ ...fill, symbol: accountKey.slice(venue.length + 1), profit: results[index] }));
     }).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+  const archivedPositions = marks.positions.filter(p => !p.key.startsWith(venue + ":") && p.ledger.fills.length > 0);
+  function closeArchivedPosition(key: string) {
+    const position = archivedPositions.find(p=>p.key===key);
+    if (!position || !position.mark || !position.ledger.units) return;
+    try {
+      const next = applyPaperFill(position.ledger, { side: position.ledger.units > 0 ? "Sell" : "Buy",
+        quantity: Math.abs(position.ledger.units), price: position.mark, time: new Date().toISOString(), kind:"Manual", model:"Close" });
+      update({ paperLedgers: { ...data.paperLedgers, [key]: next },
+        paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([id])=>id!==key)) });
+      setMessage("Archived paper position closed at the displayed mark.");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Could not close archived position."); }
+  }
 
-  useEffect(() => {
-    if (loadedFor !== `${symbol}:${interval}` || !last || last.close <= 0) return;
-    setPlans(current => current[id] ? current : { ...current, [id]: { entry: last.close, stop: last.close * .98, target: last.close * 1.04 } });
-  }, [id, symbol, interval, loadedFor, last?.close]);
   useEffect(() => { setLevelDrafts({}); setReplayIndex(null); setReplayPlaying(false); setReplayStart(null); }, [id, interval]);
   useEffect(() => { if (tab !== "trade") setReplayPlaying(false); }, [tab]);
 
   useEffect(() => {
-    const controller = new AbortController(); setLoading(true); setError("");
+    const controller = new AbortController(); setLoading(true); setError(""); setLoadedFor(""); setCandles([]);
     const imported = uploadedMarkets.get(symbol);
     if (imported) { setCandles(imported); setLoadedFor(`${symbol}:${interval}`); setMarketPrice(imported.at(-1)?.close ?? null); setLoading(false); return () => controller.abort(); }
     if (!isCrypto) { setCandles([]); setLoadedFor(""); setMarketPrice(null); setLoading(false); return () => controller.abort(); }
@@ -212,13 +222,15 @@ export function TradingSimulatorPage() {
         const price = Number(quote.price);
         if (!Number.isFinite(price) || price <= 0) throw Error("Invalid ticker.");
         setMarketPrice(price);
-        if (pending && ledger.units <= 0) {
-          const hit = pending.kind === "Limit" ? price <= pending.entry : price >= pending.entry;
+        if (pending && !pending.replayTime && Math.abs(ledger.units) < 1e-10) {
+          const side = pending.side || "Buy";
+          const hit = entryTriggered(side, pending.kind, pending.entry, price);
           if (hit && !closing) {
             closing = true;
             try {
-              const next = applyPaperFill(ledger, { side: "Buy", quantity: pending.quantity, price, time: new Date().toISOString(), kind: pending.kind, model: "Close" });
-              update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: { ...data.paperTradeGuards, [id]: { entry: price, quantity: pending.quantity, stop: pending.stop, target: pending.target } }, paperPendingEntries: Object.fromEntries(Object.entries(data.paperPendingEntries || {}).filter(([key]) => key !== id)) });
+              if (!validPaperLevels(side, price, pending.stop, pending.target)) throw Error("Entry moved beyond the configured stop or target. Cancel and review the order.");
+              const next = applyAccountPaperFill(data.paperLedgers, id, { side, quantity: pending.quantity, price, time: new Date().toISOString(), kind: pending.kind, model: "Close" }, accountMarks, { allowShort: side === "Sell" });
+              update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: { ...data.paperTradeGuards, [id]: { entry: price, quantity: pending.quantity, stop: pending.stop, target: pending.target, side } }, paperPendingEntries: Object.fromEntries(Object.entries(data.paperPendingEntries || {}).filter(([key]) => key !== id)) });
               setMessage("Planned paper entry filled at the current quote.");
             } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Paper entry could not be filled."); }
             return;
@@ -230,7 +242,7 @@ export function TradingSimulatorPage() {
         if (!stopHit && !targetHit) return;
         closing = true;
         const fillPrice = stopHit ? guard.stop : guard.target;
-        const next = applyPaperFill(ledger, { side: short ? "Buy" : "Sell", quantity: Math.min(guard.quantity, Math.abs(ledger.units)), price: fillPrice, time: new Date().toISOString(), kind: "Manual", model: "Close" });
+        const next = applyAccountPaperFill(data.paperLedgers, id, { side: short ? "Buy" : "Sell", quantity: Math.min(guard.quantity, Math.abs(ledger.units)), price: fillPrice, time: new Date().toISOString(), kind: "Manual", model: "Close" }, accountMarks);
         update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
         setMessage(`Paper position closed at ${money(fillPrice)} (${stopHit ? "stop loss" : "target"}).`);
       } catch { /* Keep the last known mark when the public feed is briefly unavailable. */ }
@@ -243,22 +255,37 @@ export function TradingSimulatorPage() {
   useEffect(() => {
     if (!replayPlaying || replayIndex === null) return;
     if (replayIndex >= candles.length - 1) { setReplayPlaying(false); return; }
-    const timer = window.setInterval(() => setReplayIndex(index => index === null || index >= candles.length - 1 ? index : index + 1), 1000 / replaySpeed);
+    const timer = window.setInterval(() => setReplayIndex(index => index === null || index >= candles.length - 1 ? index : index + 1), replayDelay(replaySpeed));
     return () => window.clearInterval(timer);
   }, [replayPlaying, replayIndex, candles.length, replaySpeed]);
 
   useEffect(() => {
     const candle = replayIndex === null ? undefined : candles[replayIndex];
+    if (candle && pending?.replayTime && Date.parse(candle.time) > Date.parse(pending.replayTime) && !ledger.units) {
+      const side = pending.side || "Buy";
+      const extreme = side === "Buy" ? (pending.kind === "Limit" ? candle.low : candle.high) : (pending.kind === "Limit" ? candle.high : candle.low);
+      if (entryTriggered(side, pending.kind, pending.entry, extreme)) {
+        const price = pending.entry;
+        if (!validPaperLevels(side, price, pending.stop, pending.target)) return;
+        try {
+          const next = applyAccountPaperFill(data.paperLedgers, id, { side, quantity: pending.quantity, price, time: candle.time, kind: pending.kind, model: "Candle range" }, accountMarks, { allowShort: side === "Sell" });
+          update({ paperLedgers: { ...data.paperLedgers, [id]: next },
+            paperTradeGuards: { ...data.paperTradeGuards, [id]: { entry: price, quantity: pending.quantity, stop: pending.stop, target: pending.target, side, replayTime: candle.time } },
+            paperPendingEntries: Object.fromEntries(Object.entries(data.paperPendingEntries || {}).filter(([key]) => key !== id)) });
+          setMessage("Replay entry filled.");
+        } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Replay entry could not be filled."); }
+      }
+    }
     if (!candle || !guard?.replayTime || Date.parse(candle.time) <= Date.parse(guard.replayTime) || !ledger.units) return;
     const short = ledger.units < 0;
     const stopHit = short ? candle.high >= guard.stop : candle.low <= guard.stop;
     const targetHit = short ? candle.low <= guard.target : candle.high >= guard.target;
     if (!stopHit && !targetHit) return;
     const price = stopHit ? guard.stop : guard.target;
-    const next = applyPaperFill(ledger, { side: short ? "Buy" : "Sell", quantity: Math.abs(ledger.units), price, time: candle.time, kind: "Manual", model: "Candle range" });
+    const next = applyAccountPaperFill(data.paperLedgers, id, { side: short ? "Buy" : "Sell", quantity: Math.abs(ledger.units), price, time: candle.time, kind: "Manual", model: "Candle range" }, accountMarks);
     update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
     setMessage(stopHit ? "Replay stop loss hit." : "Replay target hit.");
-  }, [replayIndex, candles, guard, ledger, id, data.paperLedgers, data.paperTradeGuards, update]);
+  }, [replayIndex, candles, guard, pending, ledger, id, data.paperLedgers, data.paperTradeGuards, data.paperPendingEntries, update]);
 
   useEffect(() => {
     if (!chartFullscreen) return;
@@ -268,7 +295,7 @@ export function TradingSimulatorPage() {
   }, [chartFullscreen]);
 
   function trade(side: "Buy" | "Sell") {
-    if (!last || !mark) return;
+    if (!last || !mark || loadedFor !== symbol + ":" + interval) return;
     const qty = Number(quantity);
     try {
       if (!Number.isFinite(qty) || qty <= 0) throw Error("Enter a quantity greater than zero.");
@@ -276,24 +303,21 @@ export function TradingSimulatorPage() {
       if (ledger.units && !closing) throw Error("Close the existing position before opening another.");
       if (closing && qty > Math.abs(ledger.units)) throw Error("Quantity exceeds the open position.");
       if (!closing && pending) throw Error("Cancel the pending entry before opening another position.");
-      const short = side === "Sell";
       let stop = plan.stop, target = plan.target;
-      if (!closing && side !== activeSetupSide) {
-        stop = 2 * plan.entry - plan.stop; target = 2 * plan.entry - plan.target;
-        setSetupSide(side);
-        setPlans(current => ({ ...current, [id]: { ...plan, stop, target } }));
+      if (!closing && side === "Sell" && !plan.levelsEdited && stop < plan.entry && target > plan.entry) {
+        stop = 2 * plan.entry - stop; target = 2 * plan.entry - target;
       }
-      if (!closing && (short ? !(stop > plan.entry && target < plan.entry) : !(stop < plan.entry && target > plan.entry)))
-        throw Error("Set stop and target on the correct sides of entry.");
-      if (!closing && side === "Buy" && plan.entryEdited && Math.abs(plan.entry - mark) > mark * 0.000001) {
-        if (!isCrypto || replayIndex !== null) throw Error("Pending entries require a live crypto quote.");
-        update({ paperPendingEntries: { ...data.paperPendingEntries, [id]: { entry: plan.entry, stop, target, quantity: qty, kind: plan.entry < mark ? "Limit" : "Stop" } } });
-        setMessage("Paper entry is pending while this page is open."); return;
+      if (!closing && !validPaperLevels(side, plan.entry, stop, target))
+        throw Error("Set SL and TP below/above entry for Buy, or above/below entry for Sell.");
+      if (!closing && plan.entryEdited && Math.abs(plan.entry - mark) > mark * 0.000001) {
+        if (!isCrypto && replayIndex === null) throw Error("Pending entries require a live crypto quote or replay.");
+        update({ paperPendingEntries: { ...data.paperPendingEntries, [id]: { entry: plan.entry, stop, target, quantity: qty,
+          side, kind: entryKind(side, plan.entry, mark), replayTime: replayIndex === null ? undefined : candles[replayIndex]?.time } } });
+        setMessage("Paper entry pending until the configured price is reached."); return;
       }
-      if (!closing && (short ? !(stop > mark && target < mark) : !(stop < mark && target > mark)))
-        throw Error("Adjust stop loss and take profit around the current price.");
+      if (!closing && !validPaperLevels(side, mark, stop, target)) throw Error("Adjust SL and TP around the current price.");
       const replayTime = replayIndex === null ? undefined : candles[replayIndex]?.time;
-      const next = applyPaperFill(ledger, { side, quantity: qty, price: mark, time: replayTime || new Date().toISOString(), kind: "Manual", model: "Close" }, { allowShort: side === "Sell" && !closing });
+      const next = applyAccountPaperFill(data.paperLedgers, id, { side, quantity: qty, price: mark, time: replayTime || new Date().toISOString(), kind: "Manual", model: "Close" }, accountMarks, { allowShort: side === "Sell" && !closing });
       const nextGuards = { ...(data.paperTradeGuards || {}) };
       if (!closing) nextGuards[id] = { entry: mark, quantity: qty, stop, target, side, replayTime };
       else if (Math.abs(next.units) > 1e-10 && nextGuards[id]) nextGuards[id] = { ...nextGuards[id], quantity: Math.abs(next.units) };
@@ -303,17 +327,12 @@ export function TradingSimulatorPage() {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Paper order was not accepted."); }
   }
   function exitTrade() {
-    if (!last || !mark || Math.abs(ledger.units) < 1e-10) return;
+    if (!last || loadedFor !== symbol + ":" + interval || !mark || Math.abs(ledger.units) < 1e-10) return;
     try {
-      const next = applyPaperFill(ledger, { side: ledger.units > 0 ? "Sell" : "Buy", quantity: Math.abs(ledger.units), price: mark, time: replayIndex === null ? new Date().toISOString() : (candles[replayIndex]?.time || new Date().toISOString()), kind: "Manual", model: "Close" });
+      const next = applyAccountPaperFill(data.paperLedgers, id, { side: ledger.units > 0 ? "Sell" : "Buy", quantity: Math.abs(ledger.units), price: mark, time: replayIndex === null ? new Date().toISOString() : (candles[replayIndex]?.time || new Date().toISOString()), kind: "Manual", model: "Close" }, accountMarks);
       update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
       setMessage("Exit Trade simulated. No real order was sent.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Paper position could not be closed."); }
-  }
-  function changeSetupSide(side: "Buy" | "Sell") {
-    if (side === activeSetupSide || guard) return;
-    setSetupSide(side);
-    setPlans(current => ({ ...current, [id]: { ...plan, stop: 2 * plan.entry - plan.stop, target: 2 * plan.entry - plan.target } }));
   }
   function startReplay() { setReplayIndex(selectedReplayStart); setReplayPlaying(true); }
   function endReplay() {
@@ -332,18 +351,15 @@ export function TradingSimulatorPage() {
       const short = guard.side === "Sell" || ledger.units < 0;
       if ((which === "stop" && (short ? price <= guard.entry : price >= guard.entry)) || (which === "target" && (short ? price >= guard.entry : price <= guard.entry))) { setMessage("Stop and target must remain on opposite sides of entry."); return; }
       update({ paperTradeGuards: { ...guards, [id]: { ...guard, [which]: price } } });
-    } else setPlans(current => ({ ...current, [id]: { ...plan, [which]: price, ...(which === "entry" ? { entryEdited: true } : {}) } }));
+    } else setPlans(current => ({ ...current, [id]: { ...plan, [which]: price, ...(which === "entry" ? { entryEdited: true } : { levelsEdited: true }) } }));
   }
   const tabs = [
-    ["dashboard", "Dashboard"], ["trade", "Paper Trade"], ["journal", "Journal (Paper Trading)"], ["backtest", "Backtest"],
+    ["dashboard", "Dashboard"], ["trade", "Paper Trade"], ["journal", "Journal (Paper Trading)"], ["backtest", "Backtest"], ["charts", "Multi Chart"],
   ] as const;
   const symbolSelect = (label: string) => <label className="text-sm">{label}<select value={symbol} onChange={e=>setSymbol(e.target.value)} className="ml-2 rounded-md border border-border bg-background px-3 py-2"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>{[...uploadedMarkets.keys()].map(x=><option key={x}>{x}</option>)}</select></label>;
   const pnlTone = (value: number) => value < 0 ? "text-loss" : "text-profit";
 
   return <div className="space-y-4">
-    {hasLegacy && <label className="flex items-center gap-2 text-sm text-muted-foreground">Paper account
-      <select value={venue} onChange={e=>{setVenue(e.target.value as Venue);setMessage("");}} className="rounded-md border border-border bg-card px-3 py-2"><option value="OpenTick">Main account</option><option value="Vembit">Previous Vembit account</option></select>
-    </label>}
     <nav aria-label="Papertrading sections" className="flex flex-wrap gap-2 border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`px-3 py-2 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
 
     {tab === "dashboard" && <div className="space-y-4">
@@ -366,7 +382,7 @@ export function TradingSimulatorPage() {
     {tab === "trade" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="mb-3 flex flex-wrap items-center gap-2">{symbolSelect("Symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-sm">Indicator <select value={indicator} onChange={e=>setIndicator(e.target.value as Indicator)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{["EMA 20","SMA 20","Bollinger Bands","VWAP","RSI 14","Stochastic RSI"].map(x=><option key={x}>{x}</option>)}</select></label><details className="rounded-md border border-border px-3 py-2 text-xs"><summary className="cursor-pointer">Advanced · import CSV (optional)</summary><p className="mt-2 max-w-sm text-muted-foreground">Only use this if you already have historical candle data for another symbol. Crypto candles load automatically; you can skip this.</p><label className="mt-2 inline-block cursor-pointer rounded-md border border-border px-3 py-2">Choose candle CSV<input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const parsed=parseMarketCsv(await file.text());setUploadedMarkets(current=>new Map([...current,...parsed]));const imported=[...parsed.keys()][0];if(imported){setSymbol(imported);setCandles(parsed.get(imported)||[]);}setError("");}catch(err){setError(err instanceof Error?err.message:"Could not read candle CSV.");}e.target.value="";}}/></label><p className="mt-2 text-muted-foreground">CSV columns: symbol,time,open,high,low,close,volume.</p></details><span className="text-xs text-muted-foreground">{loading?"Loading…":mark?`Paper mark ${money(mark)} · ${isCrypto?"Binance":"imported CSV"}`:""}</span></div>
         <div className={chartFullscreen ? "fixed inset-0 z-[100] overflow-y-auto bg-background p-4" : "relative"}>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Running P&amp;L <strong className={`ml-1 ${Math.abs(ledger.units)>1e-10?pnlTone(pnl.unrealized):"text-muted-foreground"}`}>{Math.abs(ledger.units)>1e-10?money(pnl.unrealized):"—"}</strong></p><button onClick={()=>setChartFullscreen(value=>!value)} className="rounded-md border border-border px-3 py-1.5 text-xs">{chartFullscreen?"Exit full screen":"Full screen chart"}</button></div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Running P&amp;L <strong className={`ml-1 ${Math.abs(ledger.units)>1e-10?pnlTone(pnl.unrealized):"text-muted-foreground"}`}>{Math.abs(ledger.units)>1e-10?money(pnl.unrealized):"—"}</strong></p><button onClick={()=>setChartFullscreen(value=>!value)} className="rounded-md border border-border px-3 py-1.5 text-xs">{chartFullscreen?"Exit Full Screen":"Full Screen"}</button></div>
           {error?<p role="alert" className="py-16 text-center text-sm text-loss">{error}</p>:<CandleChart candles={chartCandles} entry={levels.entry} stop={levels.stop} target={levels.target} indicator={indicator} draggable={Boolean(last) && !pending} entryEditable={Boolean(last) && !guard && !pending} onLevel={moveLevel}/>}
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <span className="text-xs text-muted-foreground">{indicator} · Chart</span>
@@ -378,23 +394,41 @@ export function TradingSimulatorPage() {
             <label className="flex items-center gap-1 text-xs text-muted-foreground">Speed <select aria-label="Replay speed" value={replaySpeed} onChange={e=>setReplaySpeed(Number(e.target.value) as 1|2|3|4)} className="rounded-md border border-border bg-background px-2 py-1.5">{[1,2,3,4].map(speed=><option key={speed} value={speed}>{speed}x</option>)}</select></label>
             <label className="flex min-w-40 flex-1 items-center gap-2 text-xs text-muted-foreground">{replayIndex===null?"Start from candle":"Replay candle"}<input aria-label={replayIndex===null?"Replay start candle":"Replay candle"} type="range" min="0" max={Math.max(0,candles.length-1)} value={replayIndex??selectedReplayStart} disabled={candles.length<2} onChange={event=>{const value=Number(event.target.value);if(replayIndex===null)setReplayStart(value);else{setReplayPlaying(false);setReplayIndex(value);}}} className="min-w-20 flex-1"/><span className="tabular-nums">{(replayIndex??selectedReplayStart)+1} / {candles.length}</span></label>
           </div>
-          {last && <div className="mt-3 flex flex-wrap items-end gap-3">
-            {!guard && <label className="text-xs text-muted-foreground">Position setup<select value={activeSetupSide} onChange={e=>changeSetupSide(e.target.value as "Buy"|"Sell")} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5 text-sm"><option value="Buy">Long</option><option value="Sell">Short</option></select></label>}
-            {(["entry","stop","target"] as const).map(level=><label key={level} className="text-xs text-muted-foreground">{level==="entry"?"Entry":level==="stop"?"Stop loss":"Take profit"}
-              <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={Boolean(pending)||(level==="entry"&&Boolean(guard))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
-                onChange={event=>setLevelDrafts(current=>({...current,[level]:event.target.value}))} onBlur={()=>{const draft=levelDrafts[level];if(draft!==undefined)moveLevel(level,Number(draft));setLevelDrafts(current=>({...current,[level]:undefined}));}}
-                className={`mt-1 block w-32 rounded-md border border-border bg-background px-2 py-1.5 text-sm ${level==="entry"?"text-sky-400":level==="stop"?"text-rose-400":"text-emerald-400"}`}/>
-            </label>)}
-            <span className="pb-1 text-xs text-muted-foreground">{guard?`Filled entry · Risk/reward ${riskReward.toFixed(2)}:1`:pending?"Pending paper entry":"Drag lines or enter prices to plan a paper buy."}</span>
-            {pending && <button type="button" onClick={()=>{update({paperPendingEntries:Object.fromEntries(Object.entries(data.paperPendingEntries||{}).filter(([key])=>key!==id))});setMessage("Pending paper entry cancelled.");}} className="rounded-md border border-border px-3 py-2 text-xs">Cancel pending entry</button>}
-          </div>}
+
         </div>
       </section>
-      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Cash",value:money(ledger.cash),color:"text-sky-400"},{label:"Open units",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(pnl.realized),color:pnlTone(pnl.realized)},{label:"Running P&L",value:money(pnl.unrealized),color:pnlTone(pnl.unrealized)}]}/><div className="mt-4 flex flex-wrap items-end gap-2"><label className="text-sm">QTY<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-32 rounded-md border border-border bg-background px-3 py-2"/></label><button disabled={!last || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button><button disabled={!last || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-4 py-2 font-semibold text-loss disabled:opacity-50">Sell</button><button disabled={!last || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-4 py-2 font-semibold text-white disabled:opacity-50">Exit Trade</button></div><p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
+      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Account cash",value:money(accountCash),color:"text-sky-400"},{label:"Open units · symbol",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/><div className="mt-4 grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
+        {(["entry","stop","target"] as const).map(level=><label key={level} className="text-xs text-muted-foreground">{level==="entry"?"Entry":level==="stop"?"Stop Loss":"Take Profit"}
+          <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={Boolean(pending)||(level==="entry"&&Boolean(guard))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
+            onChange={event=>setLevelDrafts(current=>({...current,[level]:event.target.value}))} onBlur={()=>{const draft=levelDrafts[level];if(draft!==undefined)moveLevel(level,Number(draft));setLevelDrafts(current=>({...current,[level]:undefined}));}}
+            className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/>
+        </label>)}
+        <label className="text-xs text-muted-foreground">Quantity<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/></label>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button disabled={!last || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
+        <button disabled={!last || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
+        <button disabled={!last || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Exit Trade</button>
+        {pending && <button type="button" onClick={()=>{update({paperPendingEntries:Object.fromEntries(Object.entries(data.paperPendingEntries||{}).filter(([key])=>key!==id))});setMessage("Pending paper entry cancelled.");}} className="rounded-md border border-border px-3 py-2 text-xs">Cancel pending entry</button>}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">Set SL below and TP above entry for Buy. Reverse the levels for Sell. Default levels mirror automatically for Sell.</p>
+      <p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
     </div>}
 
     {tab === "journal" && <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Paper trade journal</h2><p className="mt-1 text-sm text-muted-foreground">All saved paper fills for this account, across symbols. No real orders are included.</p></div><span className="text-sm text-muted-foreground">{venueHistory.length} fills</span></div>{venueHistory.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Date &amp; time</th><th className="px-3 py-2 font-medium">Symbol</th><th className="px-3 py-2 font-medium">Side</th><th className="px-3 py-2 text-right font-medium">Quantity</th><th className="px-3 py-2 text-right font-medium">Fill price</th><th className="px-3 py-2 text-right font-medium">Value</th><th className="px-3 py-2 text-right font-medium">Profit</th></tr></thead><tbody className="divide-y divide-border">{venueHistory.map((fill,index)=><tr key={`${fill.symbol}-${fill.time}-${index}`}><td className="px-3 py-3 text-muted-foreground">{new Date(fill.time).toLocaleString()}</td><td className="px-3 py-3 font-medium">{fill.symbol}</td><td className={`px-3 py-3 font-medium ${fill.side==="Buy"?"text-profit":"text-loss"}`}>{fill.side}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.price)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity*fill.price)}</td><td className={`px-3 py-3 text-right font-medium tabular-nums ${fill.profit===null?"text-muted-foreground":pnlTone(fill.profit)}`}>{fill.profit===null?"—":money(fill.profit)}</td></tr>)}</tbody></table></div>:<div className="mt-4 rounded-lg border border-dashed border-border p-8 text-center"><p className="font-medium">Your trade history is empty</p><p className="mt-1 text-sm text-muted-foreground">Paper fills from the Paper Trade section will appear here.</p><button onClick={()=>setTab("trade")} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Go to Paper Trade</button></div>}</section>}
 
+    {tab === "journal" && archivedPositions.length > 0 && <details className="rounded-xl border border-border bg-card p-4">
+      <summary className="cursor-pointer text-sm font-semibold">Previous paper records</summary>
+      <p className="mt-2 text-xs text-muted-foreground">Older account records are preserved here. Open positions can be closed at the displayed quote or last saved fill when a quote is unavailable.</p>
+      {archivedPositions.map(p=><div key={p.key} className="mt-3 border-t border-border pt-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2"><strong>{p.symbol}</strong>
+          {Math.abs(p.ledger.units)>1e-10 && <button onClick={()=>closeArchivedPosition(p.key)} className="rounded-md border border-border px-3 py-1.5">Close archived position · {money(p.mark)}</button>}
+        </div>
+        {p.ledger.fills.map((fill,i)=><p key={i} className="mt-1 text-xs text-muted-foreground">{new Date(fill.time).toLocaleString()} · {fill.side} {money(fill.quantity)} @ {money(fill.price)}</p>)}
+      </div>)}
+      <p role="status" className="mt-2 text-xs text-muted-foreground">{message}</p>
+    </details>}
+    {tab === "charts" && <TradingViewCharts />}
     {tab === "backtest" && <><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">{symbolSelect("Backtest symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><span className="text-xs text-muted-foreground">{loading?"Loading up to 5,000 recent candles…":uploadedMarkets.has(symbol)?`${candles.length} imported candles ready`:`${candles.length} recent closed candles loaded automatically`}</span>{error&&<span role="alert" className="text-sm text-loss">{error}</span>}</div><SimpleBacktestPanel symbol={`${venue} · ${symbol}`} candles={candles} loading={loading}/></>}
   </div>;
 }

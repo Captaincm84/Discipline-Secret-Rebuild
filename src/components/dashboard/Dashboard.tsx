@@ -18,7 +18,7 @@ import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, localDateKey, readTodoTasks,
 import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 import { tradingBehaviour } from "@/lib/trading-behaviour";
 import { LatestNews } from "@/components/news/News";
-import { usePaperMarks } from "@/lib/paper-marks";
+import { paperAccountSummary } from "@/lib/paper-account";
 
 const navMain: [string, LucideIcon][] = [
   ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
@@ -97,7 +97,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [notifOpen, setNotifOpen] = useState(false);
   const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
   const workspace = useAccountWorkspace();
-  const paperMarks = usePaperMarks(workspace.data.paperLedgers);
+  const paperSummary = paperAccountSummary(workspace.data.paperLedgers, localDateKey());
   const eventAlertKey="smm:event-alerts:"+(supabaseAuth.readSession()?.user.id||"local");
   const [eventAlertsEnabled,setEventAlertsEnabled]=useState(()=>localStorage.getItem(eventAlertKey)==="enabled");
   const [eventAlertMessage,setEventAlertMessage]=useState("");
@@ -317,17 +317,18 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
         {active === "Dashboard" ? (
         <main className={`space-y-4 ${pageGutter}`}>
-          {paperMarks.positions.length > 0 && <section className="rounded-lg border border-border bg-card p-4">
+          <section className="rounded-lg border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Papertrading P&amp;L</h2>
               <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open Papertrading <ArrowRight className="inline size-4"/></button>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Kpi icon={Coins} label="Realized P&L" value={fmt(paperMarks.realized)} tone={paperMarks.realized < 0 ? "loss" : paperMarks.realized > 0 ? "profit" : undefined}/>
-              <Kpi icon={TrendingUp} label="Running P&L" value={fmt(paperMarks.unrealized)} tone={paperMarks.unrealized < 0 ? "loss" : paperMarks.unrealized > 0 ? "profit" : undefined}/>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <Kpi icon={Coins} label="Today's P&L" value={fmt(paperSummary.todayPnl)} tone={paperSummary.todayPnl < 0 ? "loss" : paperSummary.todayPnl > 0 ? "profit" : undefined}/>
+              <Kpi icon={TrendingUp} label="Total P&L" value={fmt(paperSummary.totalPnl)} tone={paperSummary.totalPnl < 0 ? "loss" : paperSummary.totalPnl > 0 ? "profit" : undefined}/>
+              <Kpi icon={Layers} label="Total Trades" value={String(paperSummary.closedTrades)}/>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">Across saved paper accounts. Imported symbols use their last saved fill when a live quote is unavailable.</p>
-          </section>}
+            <p className="mt-2 text-xs text-muted-foreground">Realized P&L and closing fills for the active paper account.</p>
+          </section>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
             <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
             <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />

@@ -37,11 +37,11 @@ export function LandingPage({signedIn,onPrimary,onSignIn}:{signedIn:boolean;onPr
   <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
     <nav className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2 sm:flex sm:gap-5 sm:px-8">
       <a href="#top" className="flex min-w-0 items-center font-bold text-lg"><BrandLogo className="landing-brand"/></a>
-      <div className="order-3 col-span-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm sm:order-none sm:ml-auto">
-        <a href="#how-it-helps" className="text-muted-foreground hover:text-foreground">How it helps</a>
-        <a href="#features" className="text-muted-foreground hover:text-foreground">Features</a>
+      <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 text-[11px] sm:ml-auto sm:gap-5 sm:text-sm">
+        <a href="#how-it-helps" className="whitespace-nowrap text-muted-foreground hover:text-foreground">How it helps</a>
+        <a href="#features" className="whitespace-nowrap text-muted-foreground hover:text-foreground">Features</a>
       </div>
-      {!signedIn && <div className="col-start-2 row-start-1 flex items-center gap-2 text-xs sm:gap-4 sm:text-sm">
+      {!signedIn && <div className="col-span-2 row-start-2 flex items-center justify-end gap-2 text-xs sm:gap-4 sm:text-sm">
         <button onClick={onSignIn} className="whitespace-nowrap font-medium hover:text-info">Sign in</button>
         <button onClick={onPrimary} className="whitespace-nowrap rounded-md bg-primary px-3 py-2 font-semibold text-primary-foreground">Sign up</button>
       </div>}

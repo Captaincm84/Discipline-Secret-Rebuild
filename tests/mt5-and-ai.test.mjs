@@ -17,6 +17,30 @@ test("poller skips overlapping ticks, uses selected interval and stops", async (
 });
 
 const reply = () => ({ code: null, body: null, setHeader() {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
+test("provider readiness checks the key and model without sharing trades or requesting a completion", async () => {
+  Object.assign(process.env, { SUPABASE_URL:"https://example.invalid", SUPABASE_ANON_KEY:"anon-test", OPENROUTER_API_KEY:"test-secret", OPENROUTER_MODEL:"test/model" });
+  const original = globalThis.fetch, calls = [];
+  globalThis.fetch = async (address, init) => {
+    const url = new URL(address); calls.push(url.pathname);
+    const out = value=>new Response(JSON.stringify(value), {status:200});
+    if (url.pathname === "/auth/v1/user") return out({id:"u1"});
+    if (url.pathname.endsWith("/rpc/can_use_ai_analysis")) return out(true);
+    if (url.pathname.endsWith("/rpc/read_analysis_cache")) return out({});
+    if (url.pathname === "/api/v1/key") { assert.equal(init.headers.Authorization,"Bearer test-secret"); return out({data:{}}); }
+    if (url.pathname === "/api/v1/models") return out({data:[{id:"test/model"}]});
+    throw Error("Unexpected request");
+  };
+  try {
+    const res=reply();
+    await handler({method:"GET",headers:{authorization:"Bearer test"},query:{accountId:"12345678-1234-1234-1234-123456789abc",checkProvider:"1"}},res);
+    assert.equal(res.body.providerStatus,"ready");
+    assert.ok(!calls.includes("/api/v1/chat/completions") && !calls.includes("/rest/v1/trades"));
+    assert.ok(!JSON.stringify(res.body).includes("test-secret"));
+  } finally {
+    globalThis.fetch=original;
+    for (const key of ["SUPABASE_URL","SUPABASE_ANON_KEY","OPENROUTER_API_KEY","OPENROUTER_MODEL"]) delete process.env[key];
+  }
+});
 test("AI authenticates and scopes both data queries; only allowed snapshot fields sent", async () => {
   Object.assign(process.env, { SUPABASE_URL: "https://example.invalid", SUPABASE_ANON_KEY: "anon-test", OPENROUTER_API_KEY: "test-secret", OPENROUTER_MODEL: "test/model" });
   const original = globalThis.fetch;

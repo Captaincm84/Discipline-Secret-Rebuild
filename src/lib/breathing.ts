@@ -1,0 +1,16 @@
+export const INHALE_MS = 5000;
+export const HOLD_MS = 5000;
+export const EXHALE_MS = 6000;
+export const CYCLE_MS = INHALE_MS + HOLD_MS + EXHALE_MS;
+export const MIN_SCALE = .62;
+export type BreathPhase = "ready" | "inhale" | "hold" | "exhale";
+export type BreathSnapshot = { phase: Exclude<BreathPhase, "ready">; countdown: number; cycle: number; scale: number };
+export function snapshotAt(elapsedMs: number): BreathSnapshot {
+  const elapsed = Math.max(0, elapsedMs), cycle = Math.floor(elapsed / CYCLE_MS) + 1, position = elapsed % CYCLE_MS;
+  const phase = position < INHALE_MS ? "inhale" : position < INHALE_MS + HOLD_MS ? "hold" : "exhale";
+  const duration = phase === "inhale" ? INHALE_MS : phase === "hold" ? HOLD_MS : EXHALE_MS;
+  const phaseElapsed = position - (phase === "inhale" ? 0 : phase === "hold" ? INHALE_MS : INHALE_MS + HOLD_MS);
+  const progress = (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, phaseElapsed / duration)))) / 2;
+  const scale = phase === "inhale" ? MIN_SCALE + (1 - MIN_SCALE) * progress : phase === "hold" ? 1 : 1 - (1 - MIN_SCALE) * progress;
+  return { phase, countdown: Math.max(1, Math.ceil((duration - phaseElapsed) / 1000)), cycle, scale };
+}

@@ -1,60 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wind } from "lucide-react";
+import { CYCLE_MS, MIN_SCALE, snapshotAt, type BreathPhase } from "@/lib/breathing";
 
-const INHALE_MS = 4_000;
-const HOLD_MS = 4_000;
-const EXHALE_MS = 5_000;
-const CYCLE_MS = INHALE_MS + HOLD_MS + EXHALE_MS;
-const MIN_SCALE = 0.62;
-const MAX_SCALE = 1;
-
-type BreathPhase = "ready" | "inhale" | "hold" | "exhale";
 type ExerciseStatus = "idle" | "running" | "paused";
-
-type BreathSnapshot = {
-  phase: Exclude<BreathPhase, "ready">;
-  countdown: number;
-  cycle: number;
-  scale: number;
-};
-
-function snapshotAt(elapsedMs: number): BreathSnapshot {
-  const elapsed = Math.max(0, elapsedMs);
-  const cycle = Math.floor(elapsed / CYCLE_MS) + 1;
-  const position = elapsed % CYCLE_MS;
-
-  let phase: BreathSnapshot["phase"];
-  let phaseDuration: number;
-  let phaseElapsed: number;
-
-  if (position < INHALE_MS) {
-    phase = "inhale";
-    phaseDuration = INHALE_MS;
-    phaseElapsed = position;
-  } else if (position < INHALE_MS + HOLD_MS) {
-    phase = "hold";
-    phaseDuration = HOLD_MS;
-    phaseElapsed = position - INHALE_MS;
-  } else {
-    phase = "exhale";
-    phaseDuration = EXHALE_MS;
-    phaseElapsed = position - INHALE_MS - HOLD_MS;
-  }
-
-  const progress = Math.min(1, Math.max(0, phaseElapsed / phaseDuration));
-  const scale = phase === "inhale"
-    ? MIN_SCALE + (MAX_SCALE - MIN_SCALE) * progress
-    : phase === "hold"
-      ? MAX_SCALE
-      : MAX_SCALE - (MAX_SCALE - MIN_SCALE) * progress;
-
-  return {
-    phase,
-    countdown: Math.max(1, Math.ceil((phaseDuration - phaseElapsed) / 1_000)),
-    cycle,
-    scale,
-  };
-}
 
 export function RelaxingExercise() {
   const [status, setStatus] = useState<ExerciseStatus>("idle");
@@ -137,6 +85,15 @@ export function RelaxingExercise() {
     }
   }, [applySnapshot, startTicker]);
 
+  const stopExercise = useCallback(() => {
+    if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
+    frameRef.current = null; startedAtRef.current = null; elapsedRef.current = 0;
+    statusRef.current = "idle"; phaseRef.current = "ready"; countdownRef.current = null; cycleRef.current = 0;
+    setStatus("idle"); setPhase("ready"); setCountdown(null); setCycle(0);
+    if (circleRef.current) circleRef.current.style.transform = `scale(${MIN_SCALE})`;
+    if (orbitRef.current) orbitRef.current.style.transform = "rotate(0deg)";
+  }, []);
+
   useEffect(() => () => {
     if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
   }, []);
@@ -158,13 +115,13 @@ export function RelaxingExercise() {
         <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-100/70">A moment to reset</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Mind Reset</h1>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-200/70 sm:text-base">
-          Follow the circle at an easy pace. The breathing cycle repeats until you exit.
+          Breathe in as the circle grows, hold gently while it stays large, and breathe out as it shrinks. Follow the rhythm to relax, refocus and reset your mind.
         </p>
       </header>
 
       <div className="relative z-10 mt-5 flex w-full flex-1 flex-col items-center justify-center sm:mt-8">
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {status === "idle" ? "Ready. Inhale for 4 seconds, hold for 4 seconds, and exhale for 5 seconds." : `${phase}, ${countdown} seconds remaining. Cycle ${cycle}. ${status === "paused" ? "Exercise paused." : "Exercise running."}`}
+          {status === "idle" ? "Ready. Inhale for 5 seconds, hold for 5 seconds, and exhale for 6 seconds." : `${phase}, ${countdown} seconds remaining. Cycle ${cycle}. ${status === "paused" ? "Exercise paused." : "Exercise running."}`}
         </p>
         <button type="button" className="relax-breath-orbit relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200"
           aria-label={status === "idle" ? "Start breathing exercise" : status === "paused" ? "Resume breathing exercise" : "Pause breathing exercise"}
@@ -187,9 +144,9 @@ export function RelaxingExercise() {
         </button>
 
         <p className="mt-4 text-sm font-medium text-slate-100/75" aria-live="polite">
-          {status === "idle" ? "Inhale 4 seconds · Hold 4 seconds · Exhale 5 seconds" : status === "paused" ? `Paused during ${phase} · Cycle ${cycle}` : `Cycle ${cycle} · ${phase}`}
+          {status === "idle" ? "Inhale 5 seconds · Hold 5 seconds · Exhale 6 seconds" : status === "paused" ? `Paused during ${phase} · Cycle ${cycle}` : `Cycle ${cycle} · ${phase}`}
         </p>
-
+        {status !== "idle" && <button type="button" onClick={stopExercise} className="mt-4 rounded-md border border-sky-100/30 bg-sky-100/10 px-5 py-2 text-sm font-semibold text-slate-50 hover:bg-sky-100/20">Stop</button>}
       </div>
     </section>
   );
