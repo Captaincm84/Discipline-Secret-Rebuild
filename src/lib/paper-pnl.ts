@@ -1,15 +1,32 @@
 import type { PaperLedger } from "./paper-ledger.ts";
 
+export function paperFillResults(ledger: PaperLedger) {
+  let units=0, average=0, realized=0;
+  const results: Array<number | null> = [];
+  for (const fill of ledger.fills) {
+    const change = (fill.side === "Buy" ? 1 : -1) * fill.quantity;
+    const fee = fill.fee || 0;
+    let profit: number | null = null;
+    if (!units || Math.sign(units) === Math.sign(change)) {
+      average = (Math.abs(units) * average + fill.quantity * fill.price + (Math.sign(change) * fee)) / (Math.abs(units) + fill.quantity);
+    } else {
+      const closed = Math.min(Math.abs(units), fill.quantity);
+      profit = closed * (fill.price - average) * Math.sign(units) - fee * closed / fill.quantity;
+      realized += profit;
+      if (fill.quantity > Math.abs(units)) {
+        const remaining = fill.quantity - Math.abs(units);
+        average = fill.price + Math.sign(change) * fee / fill.quantity;
+        if (remaining < 1e-10) average = 0;
+      }
+    }
+    units += change;
+    if (Math.abs(units) < 1e-10) { units = 0; average = 0; }
+    results.push(profit);
+  }
+  return { units, average, realized, results };
+}
 export function paperPnl(ledger: PaperLedger, mark: number) {
   if (!Number.isFinite(mark) || mark<=0) throw Error("Invalid mark price.");
-  let units=0, cost=0, realized=0;
-  for (const fill of ledger.fills) {
-    if (fill.side === "Buy") { units+=fill.quantity; cost+=fill.quantity*fill.price+(fill.fee || 0); }
-    else if (units>0) {
-      const sold=Math.min(units,fill.quantity), average=cost/units;
-      realized+=sold*(fill.price-average)-(fill.fee || 0); cost-=sold*average; units-=sold;
-      if (units<1e-10) { units=0; cost=0; }
-    }
-  }
-  return {realized,unrealized:units*mark-cost,averageEntry:units ? cost/units : 0};
+  const { units, average, realized } = paperFillResults(ledger);
+  return { realized, unrealized: units * (mark - average), averageEntry: average };
 }

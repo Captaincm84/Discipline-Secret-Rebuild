@@ -7,6 +7,20 @@ import bridge
 
 
 class HistoryWindowTest(unittest.TestCase):
+    def test_final_deal_levels_take_precedence_over_opening_order(self):
+        mt5 = SimpleNamespace(DEAL_ENTRY_IN=0, DEAL_ENTRY_OUT=1, DEAL_ENTRY_OUT_BY=3,
+                              DEAL_ENTRY_INOUT=2, DEAL_TYPE_BUY=0, DEAL_TYPE_SELL=1,
+                              DEAL_REASON_SL=4, DEAL_REASON_TP=5)
+        opened = SimpleNamespace(ticket=1, order=11, position_id=7, entry=0, type=0,
+                                 volume=1, price=100, time=1000, symbol="TEST", sl=90, tp=120)
+        closed = SimpleNamespace(ticket=2, order=12, position_id=7, entry=1, type=1,
+                                 volume=1, price=96, time=1100, symbol="TEST", reason=4, sl=97, tp=125)
+        rows = bridge.closed_position_rows(mt5, (opened, closed), set(),
+                                          SimpleNamespace(login=1, server="test"), {})
+        self.assertEqual(rows[0]["stop_loss"], 97)
+        self.assertEqual(rows[0]["take_profit"], 125)
+        self.assertEqual(rows[0]["exit_type"], "Stop Loss Hit")
+
     def test_recent_trade_on_a_broker_clock_ahead_of_utc(self):
         now = datetime(2026, 12, 21, 4, 24, tzinfo=timezone.utc)
         # A trade closed two minutes ago on a broker using UTC+2.

@@ -3,14 +3,15 @@ import { Play, Pause, SkipBack, SkipForward, Square } from "lucide-react";
 import { SimpleBacktestPanel } from "@/components/trading/SimpleBacktestPanel";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
-import { paperPnl } from "@/lib/paper-pnl";
+import { paperPnl, paperFillResults } from "@/lib/paper-pnl";
+import { usePaperMarks } from "@/lib/paper-marks";
 import { loadCryptoSymbol, loadCryptoSymbolHistory, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
 import type { Candle } from "@/lib/candle";
 import { parseMarketCsv } from "@/lib/market-scanner";
 import { stochasticRsi } from "@/lib/technical-indicators";
 
 type Venue = "OpenTick" | "Vembit";
-type Guard = { entry: number; quantity: number; stop: number; target: number };
+type Guard = { entry: number; quantity: number; stop: number; target: number; side?: "Buy" | "Sell"; replayTime?: string };
 type Level = "entry" | "stop" | "target";
 type TradePlan = Record<Level, number> & { entryEdited?: boolean };
 type EngineBar = { t: number; o: number; h: number; l: number; c: number; v: number };
@@ -113,8 +114,13 @@ function CandleChart({ candles, stop, target, entry, indicator, draggable, entry
   </svg>}</div>;
 }
 
-export function TradingSimulatorPage({ venue }: { venue: Venue }) {
+export function TradingSimulatorPage() {
   const { data, update } = useAccountWorkspace();
+  const [venue, setVenue] = useState<Venue>("OpenTick");
+  const [setupSide, setSetupSide] = useState<"Buy" | "Sell">("Buy");
+  const [replaySpeed, setReplaySpeed] = useState<1 | 2 | 3 | 4>(1);
+  const marks = usePaperMarks(data.paperLedgers);
+  const hasLegacy = Object.keys(data.paperLedgers || {}).some(key => key.startsWith("Vembit:"));
   const [symbol, setSymbol] = useState("BTCUSDT");
   const [interval, setInterval] = useState<MarketInterval>("1h");
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -144,30 +150,25 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
   const selectedReplayStart = Math.min(replayStart ?? defaultReplayStart, Math.max(0, candles.length - 1));
   const guard = guards?.[id];
   const pending = data.paperPendingEntries?.[id];
-  const mark = marketPrice ?? last?.close ?? 0;
-  const plan = plans[id] ?? { entry: mark, stop: mark * .98, target: mark * 1.04 };
+  const mark = replayIndex !== null ? (chartCandles.at(-1)?.close ?? 0) : (marketPrice ?? marks.positions.find(p => p.key === id)?.mark ?? last?.close ?? 0);
+  const plan = plans[id] ?? { entry: mark, stop: mark * (setupSide === "Buy" ? .98 : 1.02), target: mark * (setupSide === "Buy" ? 1.04 : .96) };
+  const activeSetupSide = plan.stop > plan.entry ? "Sell" : "Buy";
   const levels = guard ?? pending ?? plan;
   const pnl = mark > 0 ? paperPnl(ledger, mark) : { unrealized: 0, realized: 0 } as ReturnType<typeof paperPnl>;
   const riskReward = guard && guard.stop !== guard.entry ? Math.abs((guard.target - guard.entry) / (guard.entry - guard.stop)) : 0;
   const isCrypto = ["BTCUSDT", "ETHUSDT", "SOLUSDT"].includes(symbol);
-  const equity = ledger.cash + ledger.units * mark;
+  const accountPositions = marks.positions.filter(p => p.key.startsWith(venue + ":"));
+  const accountCash = accountPositions.length ? accountPositions.reduce((sum, p) => sum + p.ledger.cash, 0) : ledger.cash;
+  const equity = accountPositions.length ? accountPositions.reduce((sum, p) => sum + p.ledger.cash + p.ledger.units * (p.key === id ? mark : p.mark), 0) : ledger.cash + ledger.units * mark;
+  const accountValue = equity - accountCash;
+  const accountRealized = accountPositions.reduce((sum, p) => sum + p.realized, 0);
+  const accountRunning = accountPositions.reduce((sum, p) => sum + (p.key === id && mark > 0 ? pnl.unrealized : p.unrealized), 0);
   const venueHistory = Object.entries(data.paperLedgers || {})
-    .filter(([accountKey]) => accountKey.startsWith(`${venue}:`))
+    .filter(([accountKey]) => accountKey.startsWith(venue + ":"))
     .flatMap(([accountKey, account]) => {
-      let units = 0, cost = 0;
-      return account.fills.map(fill => {
-        let profit: number | null = null;
-        if (fill.side === "Buy") { units += fill.quantity; cost += fill.quantity * fill.price + (fill.fee || 0); }
-        else if (units > 0) {
-          const sold = Math.min(units, fill.quantity), averageCost = cost / units;
-          profit = sold * (fill.price - averageCost) - (fill.fee || 0);
-          cost -= sold * averageCost; units -= sold;
-          if (units < 1e-10) { units = 0; cost = 0; }
-        }
-        return { ...fill, symbol: accountKey.slice(venue.length + 1), profit };
-      });
-    })
-    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+      const { results } = paperFillResults(account);
+      return account.fills.map((fill, index) => ({ ...fill, symbol: accountKey.slice(venue.length + 1), profit: results[index] }));
+    }).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
 
   useEffect(() => {
     if (loadedFor !== `${symbol}:${interval}` || !last || last.close <= 0) return;
@@ -200,7 +201,7 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
   }, []);
 
   useEffect(() => {
-    if (tab !== "trade") return;
+    if (tab !== "trade" || replayIndex !== null) return;
     if (!isCrypto) return;
     let closing = false;
     const checkPrice = async () => {
@@ -223,12 +224,13 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
             return;
           }
         }
-        if (!guard || ledger.units <= 0 || closing) return;
-        const stopHit = price <= guard.stop, targetHit = price >= guard.target;
+        if (!guard || guard.replayTime || Math.abs(ledger.units) < 1e-10 || closing) return;
+        const short = ledger.units < 0;
+        const stopHit = short ? price >= guard.stop : price <= guard.stop, targetHit = short ? price <= guard.target : price >= guard.target;
         if (!stopHit && !targetHit) return;
         closing = true;
         const fillPrice = stopHit ? guard.stop : guard.target;
-        const next = applyPaperFill(ledger, { side: "Sell", quantity: Math.min(guard.quantity, ledger.units), price: fillPrice, time: new Date().toISOString(), kind: "Manual", model: "Close" });
+        const next = applyPaperFill(ledger, { side: short ? "Buy" : "Sell", quantity: Math.min(guard.quantity, Math.abs(ledger.units)), price: fillPrice, time: new Date().toISOString(), kind: "Manual", model: "Close" });
         update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
         setMessage(`Paper position closed at ${money(fillPrice)} (${stopHit ? "stop loss" : "target"}).`);
       } catch { /* Keep the last known mark when the public feed is briefly unavailable. */ }
@@ -236,14 +238,27 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
     void checkPrice();
     const timer = window.setInterval(() => void checkPrice(), 5000);
     return () => window.clearInterval(timer);
-  }, [symbol, tab, id, guard?.stop, guard?.target, guard?.quantity, pending, ledger.units, ledger.fills.length, isCrypto]);
+  }, [symbol, tab, id, guard?.stop, guard?.target, guard?.quantity, pending, ledger.units, ledger.fills.length, isCrypto, replayIndex]);
 
   useEffect(() => {
     if (!replayPlaying || replayIndex === null) return;
     if (replayIndex >= candles.length - 1) { setReplayPlaying(false); return; }
-    const timer = window.setInterval(() => setReplayIndex(index => index === null || index >= candles.length - 1 ? index : index + 1), 450);
+    const timer = window.setInterval(() => setReplayIndex(index => index === null || index >= candles.length - 1 ? index : index + 1), 1000 / replaySpeed);
     return () => window.clearInterval(timer);
-  }, [replayPlaying, replayIndex, candles.length]);
+  }, [replayPlaying, replayIndex, candles.length, replaySpeed]);
+
+  useEffect(() => {
+    const candle = replayIndex === null ? undefined : candles[replayIndex];
+    if (!candle || !guard?.replayTime || Date.parse(candle.time) <= Date.parse(guard.replayTime) || !ledger.units) return;
+    const short = ledger.units < 0;
+    const stopHit = short ? candle.high >= guard.stop : candle.low <= guard.stop;
+    const targetHit = short ? candle.low <= guard.target : candle.high >= guard.target;
+    if (!stopHit && !targetHit) return;
+    const price = stopHit ? guard.stop : guard.target;
+    const next = applyPaperFill(ledger, { side: short ? "Buy" : "Sell", quantity: Math.abs(ledger.units), price, time: candle.time, kind: "Manual", model: "Candle range" });
+    update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
+    setMessage(stopHit ? "Replay stop loss hit." : "Replay target hit.");
+  }, [replayIndex, candles, guard, ledger, id, data.paperLedgers, data.paperTradeGuards, update]);
 
   useEffect(() => {
     if (!chartFullscreen) return;
@@ -253,41 +268,58 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
   }, [chartFullscreen]);
 
   function trade(side: "Buy" | "Sell") {
-    if (!last) return;
+    if (!last || !mark) return;
     const qty = Number(quantity);
     try {
       if (!Number.isFinite(qty) || qty <= 0) throw Error("Enter a quantity greater than zero.");
-      const fillPrice = marketPrice ?? last.close;
-      if (side === "Buy" && pending) throw Error("Cancel the pending entry before placing another buy.");
-      if (side === "Buy" && (!(plan.stop < plan.entry) || !(plan.target > plan.entry))) throw Error("Set stop loss below entry and take profit above entry.");
-      if (side === "Buy" && plan.entryEdited && Math.abs(plan.entry - fillPrice) > fillPrice * 0.000001) {
-        if (!isCrypto) throw Error("Planned entries require a live crypto quote.");
-        update({ paperPendingEntries: { ...data.paperPendingEntries, [id]: { entry: plan.entry, stop: plan.stop, target: plan.target, quantity: qty, kind: plan.entry < fillPrice ? "Limit" : "Stop" } } });
-        setMessage("Paper entry is pending. It will be checked while this trading page is open.");
-        return;
+      const closing = (ledger.units > 0 && side === "Sell") || (ledger.units < 0 && side === "Buy");
+      if (ledger.units && !closing) throw Error("Close the existing position before opening another.");
+      if (closing && qty > Math.abs(ledger.units)) throw Error("Quantity exceeds the open position.");
+      if (!closing && pending) throw Error("Cancel the pending entry before opening another position.");
+      const short = side === "Sell";
+      let stop = plan.stop, target = plan.target;
+      if (!closing && side !== activeSetupSide) {
+        stop = 2 * plan.entry - plan.stop; target = 2 * plan.entry - plan.target;
+        setSetupSide(side);
+        setPlans(current => ({ ...current, [id]: { ...plan, stop, target } }));
       }
-      if (side === "Buy" && !(plan.stop < fillPrice && plan.target > fillPrice)) throw Error("Adjust stop loss and take profit around the current price.");
-      const next = applyPaperFill(ledger, { side, quantity: qty, price: fillPrice, time: new Date().toISOString(), kind: "Manual", model: "Close" });
-      update({ paperLedgers: { ...data.paperLedgers, [id]: next } });
-      const nextGuards = { ...(data.paperTradeGuards as Record<string, Guard> | undefined) };
-      if (side === "Buy") nextGuards[id] = { entry: fillPrice, quantity: qty, stop: plan.stop, target: plan.target };
-      else if (ledger.units - qty > 1e-10 && nextGuards[id]) nextGuards[id] = { ...nextGuards[id], quantity: ledger.units - qty };
+      if (!closing && (short ? !(stop > plan.entry && target < plan.entry) : !(stop < plan.entry && target > plan.entry)))
+        throw Error("Set stop and target on the correct sides of entry.");
+      if (!closing && side === "Buy" && plan.entryEdited && Math.abs(plan.entry - mark) > mark * 0.000001) {
+        if (!isCrypto || replayIndex !== null) throw Error("Pending entries require a live crypto quote.");
+        update({ paperPendingEntries: { ...data.paperPendingEntries, [id]: { entry: plan.entry, stop, target, quantity: qty, kind: plan.entry < mark ? "Limit" : "Stop" } } });
+        setMessage("Paper entry is pending while this page is open."); return;
+      }
+      if (!closing && (short ? !(stop > mark && target < mark) : !(stop < mark && target > mark)))
+        throw Error("Adjust stop loss and take profit around the current price.");
+      const replayTime = replayIndex === null ? undefined : candles[replayIndex]?.time;
+      const next = applyPaperFill(ledger, { side, quantity: qty, price: mark, time: replayTime || new Date().toISOString(), kind: "Manual", model: "Close" }, { allowShort: side === "Sell" && !closing });
+      const nextGuards = { ...(data.paperTradeGuards || {}) };
+      if (!closing) nextGuards[id] = { entry: mark, quantity: qty, stop, target, side, replayTime };
+      else if (Math.abs(next.units) > 1e-10 && nextGuards[id]) nextGuards[id] = { ...nextGuards[id], quantity: Math.abs(next.units) };
       else delete nextGuards[id];
-      update({ paperTradeGuards: nextGuards });
-      setMessage(`${side} simulated at ${money(fillPrice)}. No real order was sent.`);
+      update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: nextGuards });
+      setMessage(side + " simulated. No real order was sent.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Paper order was not accepted."); }
   }
   function exitTrade() {
-    if (!last || ledger.units <= 0) return;
-    const fillPrice = marketPrice ?? last.close;
+    if (!last || !mark || Math.abs(ledger.units) < 1e-10) return;
     try {
-      const next = applyPaperFill(ledger, { side: "Sell", quantity: ledger.units, price: fillPrice, time: new Date().toISOString(), kind: "Manual", model: "Close" });
+      const next = applyPaperFill(ledger, { side: ledger.units > 0 ? "Sell" : "Buy", quantity: Math.abs(ledger.units), price: mark, time: replayIndex === null ? new Date().toISOString() : (candles[replayIndex]?.time || new Date().toISOString()), kind: "Manual", model: "Close" });
       update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
-      setMessage(`Exit Trade simulated at ${money(fillPrice)}. No real order was sent.`);
+      setMessage("Exit Trade simulated. No real order was sent.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Paper position could not be closed."); }
   }
+  function changeSetupSide(side: "Buy" | "Sell") {
+    if (side === activeSetupSide || guard) return;
+    setSetupSide(side);
+    setPlans(current => ({ ...current, [id]: { ...plan, stop: 2 * plan.entry - plan.stop, target: 2 * plan.entry - plan.target } }));
+  }
   function startReplay() { setReplayIndex(selectedReplayStart); setReplayPlaying(true); }
-  function endReplay() { setReplayIndex(null); setReplayPlaying(false); }
+  function endReplay() {
+    if (guard?.replayTime && Math.abs(ledger.units) > 1e-10) { setReplayPlaying(false); setMessage("Exit the replay position before ending replay."); return; }
+    setReplayIndex(null); setReplayPlaying(false);
+  }
   function stepReplay(direction: -1 | 1) {
     setReplayPlaying(false);
     setReplayIndex(current => Math.max(0, Math.min(candles.length - 1, (current ?? selectedReplayStart) + direction)));
@@ -297,7 +329,8 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
     if (pending) { setMessage("Cancel the pending entry to edit its levels."); return; }
     if (guard) {
       if (which === "entry") { setMessage("A filled entry price cannot be changed."); return; }
-      if ((which === "stop" && price >= guard.target) || (which === "target" && price <= guard.stop)) { setMessage("Stop loss must be below take profit."); return; }
+      const short = guard.side === "Sell" || ledger.units < 0;
+      if ((which === "stop" && (short ? price <= guard.entry : price >= guard.entry)) || (which === "target" && (short ? price >= guard.entry : price <= guard.entry))) { setMessage("Stop and target must remain on opposite sides of entry."); return; }
       update({ paperTradeGuards: { ...guards, [id]: { ...guard, [which]: price } } });
     } else setPlans(current => ({ ...current, [id]: { ...plan, [which]: price, ...(which === "entry" ? { entryEdited: true } : {}) } }));
   }
@@ -308,20 +341,32 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
   const pnlTone = (value: number) => value < 0 ? "text-loss" : "text-profit";
 
   return <div className="space-y-4">
-    <nav aria-label={`${venue} trading sections`} className="flex flex-wrap gap-2 border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`px-3 py-2 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
+    {hasLegacy && <label className="flex items-center gap-2 text-sm text-muted-foreground">Paper account
+      <select value={venue} onChange={e=>{setVenue(e.target.value as Venue);setMessage("");}} className="rounded-md border border-border bg-card px-3 py-2"><option value="OpenTick">Main account</option><option value="Vembit">Previous Vembit account</option></select>
+    </label>}
+    <nav aria-label="Papertrading sections" className="flex flex-wrap gap-2 border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`px-3 py-2 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
 
     {tab === "dashboard" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Paper account overview</h2><p className="mt-1 text-sm text-muted-foreground">{symbol} · {loading?"Updating market mark…":`Mark ${money(mark)}`}</p></div><button onClick={()=>setTab("trade")} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open paper trade</button></div>
-        <SummaryCards columns="lg:grid-cols-5" items={[{label:"Account equity",value:money(equity),color:"text-sky-400"},{label:"Cash",value:money(ledger.cash),color:"text-sky-400"},{label:"Position value",value:money(ledger.units*mark),color:"text-sky-400"},{label:"Realized P&L",value:money(pnl.realized),color:pnlTone(pnl.realized)},{label:"Unrealized P&L",value:money(pnl.unrealized),color:pnlTone(pnl.unrealized)}]}/>
+        <SummaryCards columns="lg:grid-cols-5" items={[{label:"Account equity",value:money(equity),color:"text-sky-400"},{label:"Cash",value:money(accountCash),color:"text-sky-400"},{label:"Position value",value:money(accountValue),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
       </section>
-      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Open position</h2>{ledger.units>0?<div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Symbol / quantity</p><p className="mt-1 font-medium">{symbol} · {money(ledger.units)}</p></div><div><p className="text-xs text-muted-foreground">Average entry</p><p className="mt-1 font-medium">{money(pnl.averageEntry)}</p></div><div><p className="text-xs text-muted-foreground">Stop loss / target</p><p className="mt-1 font-medium">{guard?`${money(guard.stop)} / ${money(guard.target)}`:"Not set"}</p></div><div><p className="text-xs text-muted-foreground">Unrealized P&L</p><p className="mt-1 font-medium">{money(pnl.unrealized)}</p></div></div>:<p className="mt-2 text-sm text-muted-foreground">No open {symbol} position. Paper trades you place appear here.</p>}</section>
+      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Open positions</h2>
+        {accountPositions.some(p=>Math.abs(p.ledger.units)>1e-10) ? <div className="mt-3 divide-y divide-border">
+          {accountPositions.filter(p=>Math.abs(p.ledger.units)>1e-10).map(p=><div key={p.key} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+            <div><strong>{p.symbol}</strong><p className="text-xs text-muted-foreground">{p.ledger.units > 0 ? "Long" : "Short"} - {money(Math.abs(p.ledger.units))} @ {money(p.averageEntry)}</p></div>
+            <div><span className="text-xs text-muted-foreground">Running P&L</span><p className={pnlTone(p.key===id ? pnl.unrealized : p.unrealized)}>{money(p.key===id ? pnl.unrealized : p.unrealized)}</p></div>
+            <button onClick={()=>{setSymbol(p.symbol);setTab("trade");}} className="rounded-md border border-border px-3 py-2 text-xs">View trade</button>
+          </div>)}
+        </div> : <p className="mt-2 text-sm text-muted-foreground">No open paper positions.</p>}
+        <p className="mt-2 text-xs text-muted-foreground">Imported symbols use the last saved fill when a live quote is unavailable.</p>
+      </section>
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Recent paper activity</h2><button onClick={()=>setTab("journal")} className="text-sm text-primary">View trade history</button></div>{venueHistory.length?<div className="mt-3 divide-y divide-border">{venueHistory.slice(0,5).map((fill,index)=><div key={`${fill.symbol}-${fill.time}-${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span><strong>{fill.symbol}</strong> · <span className={fill.side==="Buy"?"text-profit":"text-loss"}>{fill.side}</span> · {money(fill.quantity)} @ {money(fill.price)}</span><span className="text-xs text-muted-foreground">{new Date(fill.time).toLocaleString()}</span></div>)}</div>:<p className="mt-2 text-sm text-muted-foreground">No paper trades yet.</p>}</section>
     </div>}
 
     {tab === "trade" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="mb-3 flex flex-wrap items-center gap-2">{symbolSelect("Symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-sm">Indicator <select value={indicator} onChange={e=>setIndicator(e.target.value as Indicator)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{["EMA 20","SMA 20","Bollinger Bands","VWAP","RSI 14","Stochastic RSI"].map(x=><option key={x}>{x}</option>)}</select></label><details className="rounded-md border border-border px-3 py-2 text-xs"><summary className="cursor-pointer">Advanced · import CSV (optional)</summary><p className="mt-2 max-w-sm text-muted-foreground">Only use this if you already have historical candle data for another symbol. Crypto candles load automatically; you can skip this.</p><label className="mt-2 inline-block cursor-pointer rounded-md border border-border px-3 py-2">Choose candle CSV<input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const parsed=parseMarketCsv(await file.text());setUploadedMarkets(current=>new Map([...current,...parsed]));const imported=[...parsed.keys()][0];if(imported){setSymbol(imported);setCandles(parsed.get(imported)||[]);}setError("");}catch(err){setError(err instanceof Error?err.message:"Could not read candle CSV.");}e.target.value="";}}/></label><p className="mt-2 text-muted-foreground">CSV columns: symbol,time,open,high,low,close,volume.</p></details><span className="text-xs text-muted-foreground">{loading?"Loading…":mark?`Paper mark ${money(mark)} · ${isCrypto?"Binance":"imported CSV"}`:""}</span></div>
         <div className={chartFullscreen ? "fixed inset-0 z-[100] overflow-y-auto bg-background p-4" : "relative"}>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Running P&amp;L <strong className={`ml-1 ${ledger.units>0?pnlTone(pnl.unrealized):"text-muted-foreground"}`}>{ledger.units>0?money(pnl.unrealized):"—"}</strong></p><button onClick={()=>setChartFullscreen(value=>!value)} className="rounded-md border border-border px-3 py-1.5 text-xs">{chartFullscreen?"Exit full screen":"Full screen chart"}</button></div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Running P&amp;L <strong className={`ml-1 ${Math.abs(ledger.units)>1e-10?pnlTone(pnl.unrealized):"text-muted-foreground"}`}>{Math.abs(ledger.units)>1e-10?money(pnl.unrealized):"—"}</strong></p><button onClick={()=>setChartFullscreen(value=>!value)} className="rounded-md border border-border px-3 py-1.5 text-xs">{chartFullscreen?"Exit full screen":"Full screen chart"}</button></div>
           {error?<p role="alert" className="py-16 text-center text-sm text-loss">{error}</p>:<CandleChart candles={chartCandles} entry={levels.entry} stop={levels.stop} target={levels.target} indicator={indicator} draggable={Boolean(last) && !pending} entryEditable={Boolean(last) && !guard && !pending} onLevel={moveLevel}/>}
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <span className="text-xs text-muted-foreground">{indicator} · Chart</span>
@@ -330,9 +375,11 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
               <button type="button" title={replayPlaying?"Pause replay":"Start replay"} aria-label={replayPlaying?"Pause replay":"Start replay"} disabled={candles.length<2} onClick={()=>{if(replayIndex===null){startReplay();return;} if(!replayPlaying&&replayIndex>=candles.length-1)setReplayIndex(selectedReplayStart);setReplayPlaying(!replayPlaying);}} className="grid size-9 place-items-center rounded-md bg-primary text-primary-foreground disabled:opacity-40">{replayPlaying?<Pause className="size-4"/>:<Play className="size-4"/>}</button>
               {replayIndex!==null && <><button type="button" title="Next candle" aria-label="Next candle" disabled={replayIndex>=candles.length-1} onClick={()=>stepReplay(1)} className="grid size-9 place-items-center rounded-md border border-border disabled:opacity-40"><SkipForward className="size-4"/></button><button type="button" title="End replay" aria-label="End replay" onClick={endReplay} className="grid size-9 place-items-center rounded-md border border-border"><Square className="size-4"/></button></>}
             </div>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">Speed <select aria-label="Replay speed" value={replaySpeed} onChange={e=>setReplaySpeed(Number(e.target.value) as 1|2|3|4)} className="rounded-md border border-border bg-background px-2 py-1.5">{[1,2,3,4].map(speed=><option key={speed} value={speed}>{speed}x</option>)}</select></label>
             <label className="flex min-w-40 flex-1 items-center gap-2 text-xs text-muted-foreground">{replayIndex===null?"Start from candle":"Replay candle"}<input aria-label={replayIndex===null?"Replay start candle":"Replay candle"} type="range" min="0" max={Math.max(0,candles.length-1)} value={replayIndex??selectedReplayStart} disabled={candles.length<2} onChange={event=>{const value=Number(event.target.value);if(replayIndex===null)setReplayStart(value);else{setReplayPlaying(false);setReplayIndex(value);}}} className="min-w-20 flex-1"/><span className="tabular-nums">{(replayIndex??selectedReplayStart)+1} / {candles.length}</span></label>
           </div>
           {last && <div className="mt-3 flex flex-wrap items-end gap-3">
+            {!guard && <label className="text-xs text-muted-foreground">Position setup<select value={activeSetupSide} onChange={e=>changeSetupSide(e.target.value as "Buy"|"Sell")} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5 text-sm"><option value="Buy">Long</option><option value="Sell">Short</option></select></label>}
             {(["entry","stop","target"] as const).map(level=><label key={level} className="text-xs text-muted-foreground">{level==="entry"?"Entry":level==="stop"?"Stop loss":"Take profit"}
               <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={Boolean(pending)||(level==="entry"&&Boolean(guard))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
                 onChange={event=>setLevelDrafts(current=>({...current,[level]:event.target.value}))} onBlur={()=>{const draft=levelDrafts[level];if(draft!==undefined)moveLevel(level,Number(draft));setLevelDrafts(current=>({...current,[level]:undefined}));}}
@@ -343,10 +390,10 @@ export function TradingSimulatorPage({ venue }: { venue: Venue }) {
           </div>}
         </div>
       </section>
-      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Cash",value:money(ledger.cash),color:"text-sky-400"},{label:"Open units",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(pnl.realized),color:pnlTone(pnl.realized)},{label:"Unrealized P&L",value:money(pnl.unrealized),color:pnlTone(pnl.unrealized)}]}/><div className="mt-4 flex flex-wrap items-end gap-2"><label className="text-sm">QTY<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-32 rounded-md border border-border bg-background px-3 py-2"/></label><button disabled={!last || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button><button disabled={!last || ledger.units<=0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-4 py-2 font-semibold text-loss disabled:opacity-50">Sell QTY</button><button disabled={!last || ledger.units<=0} onClick={exitTrade} className="rounded-md bg-loss px-4 py-2 font-semibold text-white disabled:opacity-50">Exit Trade</button></div><p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
+      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Cash",value:money(ledger.cash),color:"text-sky-400"},{label:"Open units",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(pnl.realized),color:pnlTone(pnl.realized)},{label:"Running P&L",value:money(pnl.unrealized),color:pnlTone(pnl.unrealized)}]}/><div className="mt-4 flex flex-wrap items-end gap-2"><label className="text-sm">QTY<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-32 rounded-md border border-border bg-background px-3 py-2"/></label><button disabled={!last || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button><button disabled={!last || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-4 py-2 font-semibold text-loss disabled:opacity-50">Sell</button><button disabled={!last || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-4 py-2 font-semibold text-white disabled:opacity-50">Exit Trade</button></div><p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
     </div>}
 
-    {tab === "journal" && <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Paper trade journal</h2><p className="mt-1 text-sm text-muted-foreground">All saved {venue} paper fills, across symbols. No real orders are included.</p></div><span className="text-sm text-muted-foreground">{venueHistory.length} fills</span></div>{venueHistory.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Date &amp; time</th><th className="px-3 py-2 font-medium">Symbol</th><th className="px-3 py-2 font-medium">Side</th><th className="px-3 py-2 text-right font-medium">Quantity</th><th className="px-3 py-2 text-right font-medium">Fill price</th><th className="px-3 py-2 text-right font-medium">Value</th><th className="px-3 py-2 text-right font-medium">Profit</th></tr></thead><tbody className="divide-y divide-border">{venueHistory.map((fill,index)=><tr key={`${fill.symbol}-${fill.time}-${index}`}><td className="px-3 py-3 text-muted-foreground">{new Date(fill.time).toLocaleString()}</td><td className="px-3 py-3 font-medium">{fill.symbol}</td><td className={`px-3 py-3 font-medium ${fill.side==="Buy"?"text-profit":"text-loss"}`}>{fill.side}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.price)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity*fill.price)}</td><td className={`px-3 py-3 text-right font-medium tabular-nums ${fill.profit===null?"text-muted-foreground":pnlTone(fill.profit)}`}>{fill.profit===null?"—":money(fill.profit)}</td></tr>)}</tbody></table></div>:<div className="mt-4 rounded-lg border border-dashed border-border p-8 text-center"><p className="font-medium">Your trade history is empty</p><p className="mt-1 text-sm text-muted-foreground">Paper fills from the Paper Trade section will appear here.</p><button onClick={()=>setTab("trade")} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Go to Paper Trade</button></div>}</section>}
+    {tab === "journal" && <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Paper trade journal</h2><p className="mt-1 text-sm text-muted-foreground">All saved paper fills for this account, across symbols. No real orders are included.</p></div><span className="text-sm text-muted-foreground">{venueHistory.length} fills</span></div>{venueHistory.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Date &amp; time</th><th className="px-3 py-2 font-medium">Symbol</th><th className="px-3 py-2 font-medium">Side</th><th className="px-3 py-2 text-right font-medium">Quantity</th><th className="px-3 py-2 text-right font-medium">Fill price</th><th className="px-3 py-2 text-right font-medium">Value</th><th className="px-3 py-2 text-right font-medium">Profit</th></tr></thead><tbody className="divide-y divide-border">{venueHistory.map((fill,index)=><tr key={`${fill.symbol}-${fill.time}-${index}`}><td className="px-3 py-3 text-muted-foreground">{new Date(fill.time).toLocaleString()}</td><td className="px-3 py-3 font-medium">{fill.symbol}</td><td className={`px-3 py-3 font-medium ${fill.side==="Buy"?"text-profit":"text-loss"}`}>{fill.side}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.price)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity*fill.price)}</td><td className={`px-3 py-3 text-right font-medium tabular-nums ${fill.profit===null?"text-muted-foreground":pnlTone(fill.profit)}`}>{fill.profit===null?"—":money(fill.profit)}</td></tr>)}</tbody></table></div>:<div className="mt-4 rounded-lg border border-dashed border-border p-8 text-center"><p className="font-medium">Your trade history is empty</p><p className="mt-1 text-sm text-muted-foreground">Paper fills from the Paper Trade section will appear here.</p><button onClick={()=>setTab("trade")} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Go to Paper Trade</button></div>}</section>}
 
     {tab === "backtest" && <><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">{symbolSelect("Backtest symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><span className="text-xs text-muted-foreground">{loading?"Loading up to 5,000 recent candles…":uploadedMarkets.has(symbol)?`${candles.length} imported candles ready`:`${candles.length} recent closed candles loaded automatically`}</span>{error&&<span role="alert" className="text-sm text-loss">{error}</span>}</div><SimpleBacktestPanel symbol={`${venue} · ${symbol}`} candles={candles} loading={loading}/></>}
   </div>;

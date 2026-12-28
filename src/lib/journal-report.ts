@@ -10,7 +10,7 @@ export const JOURNAL_SOURCE_KEY = "discipline-secrets.journal-source.v1";
 export const JOURNAL_RESET_KEY = "discipline-secrets.journal-reset-time.v1";
 export const JOURNAL_PREFERENCES_CHANGED = "discipline-journal-preferences-changed";
 const MT5_INTERVAL_KEY = "discipline-secrets.mt5-refresh-seconds.v1";
-export const MT5_INTERVAL_OPTIONS = [30, 60, 120] as const;
+export const MT5_INTERVAL_OPTIONS = [15, 30, 60, 120] as const;
 function readMT5Interval() {
   try {
     const value = Number(localStorage.getItem(MT5_INTERVAL_KEY));
@@ -32,7 +32,7 @@ export const RESET_TIME_OPTIONS = ["00:00", "02:30", "03:30", "04:30"] as const;
 
 type StoredTrade = { id: string; symbol: string; side: "buy" | "sell" | "long" | "short"; quantity: number | string | null; entry_price: number | string | null; exit_price: number | string | null; stop_loss: number | string | null; take_profit: number | string | null; trading_session: string | null; pnl: number | string | null; opened_at: string | null; closed_at: string | null; reason: string | null; confirmation: string | null; correction: string | null; exit_type: string | null };
 type StoredAccount = { id: string; account_label: string; initial_balance: number | string | null; current_balance: number | string | null; equity: number | string | null; currency: string | null; mt5_login: string | null; mt5_server: string | null; last_sync_at: string | null; trade_revision?: string | null; snapshot_sync?: string | null };
-export type JournalReportEntry = { date: string; trade: JournalTrade; isSample?: boolean; openedAt?: string; entryDay?: string };
+export type JournalReportEntry = { date: string; trade: JournalTrade; isSample?: boolean; openedAt?: string; closedAt?: string; entryDay?: string };
 
 export function readJournalSource(): JournalSource {
   try { return localStorage.getItem(JOURNAL_SOURCE_KEY) === "mt5" ? "mt5" : "manual"; } catch { return "manual"; }
@@ -73,7 +73,7 @@ function toReportEntry(row: StoredTrade, resetTime: string): JournalReportEntry 
   const opened=row.opened_at?new Date(row.opened_at):null;
   const time=opened&&Number.isFinite(opened.getTime())?timeFormat(opened):"";
   const exitTime=timeFormat(closed);
-  return { date: getJournalDayKey(closed, resetTime), openedAt: row.opened_at || undefined, entryDay: row.opened_at && Number.isFinite(Date.parse(row.opened_at)) ? getJournalDayKey(new Date(row.opened_at), resetTime) : undefined, trade: {
+  return { date: getJournalDayKey(closed, resetTime), openedAt: row.opened_at || undefined, closedAt: row.closed_at || undefined, entryDay: row.opened_at && Number.isFinite(Date.parse(row.opened_at)) ? getJournalDayKey(new Date(row.opened_at), resetTime) : undefined, trade: {
     id: stableNumericId(row.id), side: row.side === "buy" || row.side === "long" ? "Buy" : "Sell", symbol: row.symbol,
     time, exitTime, qty: numericText(row.quantity), entry: numericText(row.entry_price), exitPrice: numericText(row.exit_price), sl: numericText(row.stop_loss), tp: numericText(row.take_profit),
     session: row.opened_at && Number.isFinite(new Date(row.opened_at).getTime()) ? sessionAt(new Date(row.opened_at)) : row.trading_session || "", profit: Number(row.pnl) || 0, reason: row.reason || "", confirmation: row.confirmation || "",

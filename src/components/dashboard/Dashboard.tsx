@@ -18,10 +18,11 @@ import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, localDateKey, readTodoTasks,
 import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 import { tradingBehaviour } from "@/lib/trading-behaviour";
 import { LatestNews } from "@/components/news/News";
+import { usePaperMarks } from "@/lib/paper-marks";
 
 const navMain: [string, LucideIcon][] = [
   ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart],
-  ["Charts", CandlestickChart], ["OpenTick Trading", CandlestickChart], ["Vembit Trading", Layers], ["News", Newspaper], ["To-Do List", ListTodo], ["Relaxing Exercise", Wind],
+  ["Charts", CandlestickChart], ["Papertrading", CandlestickChart], ["AI Analysis", Layers], ["News", Newspaper], ["To-Do List", ListTodo], ["Mind Reset", Wind],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
@@ -86,7 +87,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "OpenTick Trading" | "Vembit Trading" | "News" | "To-Do List" | "Relaxing Exercise" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
+type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertrading" | "AI Analysis" | "News" | "To-Do List" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const [active, setActive] = useState<string>("Dashboard");
@@ -96,6 +97,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [notifOpen, setNotifOpen] = useState(false);
   const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
   const workspace = useAccountWorkspace();
+  const paperMarks = usePaperMarks(workspace.data.paperLedgers);
   const eventAlertKey="smm:event-alerts:"+(supabaseAuth.readSession()?.user.id||"local");
   const [eventAlertsEnabled,setEventAlertsEnabled]=useState(()=>localStorage.getItem(eventAlertKey)==="enabled");
   const [eventAlertMessage,setEventAlertMessage]=useState("");
@@ -244,7 +246,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
   const chartData = equityLine;
   const donut = [{ v: winners.length }, { v: losers.length }];
-  const excludedGutterPages = ["Journal", "Tutorials", "Blog", "E-Book Store", "Relaxing Exercise"];
+  const excludedGutterPages = ["Journal", "Tutorials", "Blog", "E-Book Store", "Mind Reset"];
   const pageGutter = excludedGutterPages.includes(active) ? "p-4 lg:p-6" : "p-4 lg:px-10 xl:px-[72px] lg:py-6";
   const headerGutter = excludedGutterPages.includes(active) ? "lg:px-6" : "lg:px-10 xl:px-[72px]";
 
@@ -304,6 +306,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <div className="relative" data-dashboard-popup>
               <button aria-label="Profile" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => { setProfileOpen(open => !open); setNotifOpen(false); setRangeOpen(false); }} className="rounded-full bg-card p-2 hover:bg-surface-alt"><User className="size-5" /></button>
               {profileOpen && <div role="menu" className="absolute right-0 mt-2 w-44 rounded-lg border border-border bg-popover p-1.5 shadow-xl">
+                {signedIn && <><button role="menuitem" onClick={()=>{setProfileOpen(false);selectPage("Settings");}} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt"><Settings className="size-4"/>Settings</button><button role="menuitem" onClick={()=>{setProfileOpen(false);selectPage("Help & Support");}} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt"><HelpCircle className="size-4"/>Help &amp; Support</button></>}
                 {!signedIn && <button role="menuitem" disabled={signedIn} onClick={() => { if (signedIn) return; setProfileOpen(false); if (isPreview) { setAuthMessage(""); setAuthModalOpen(true); } else window.dispatchEvent(new CustomEvent("discipline-open-auth", { detail: { mode: "signup" } })); }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"><LogIn className="size-4 text-info"/>Sign up</button>}
                 <button role="menuitem" disabled={signedIn} onClick={async () => { if (signedIn) return; setProfileOpen(false); if (!isSupabaseConfigured) { setAuthMessage("Supabase keys are required before Google login can start."); setAuthModalOpen(true); return; } try { await supabaseAuth.signInWithGoogle(); } catch (error) { setAuthMessage(error instanceof Error ? error.message : "Google login failed."); setAuthModalOpen(true); } }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"><span className="w-4 text-center font-bold">G</span>Login</button>
                 <button role="menuitem" disabled={!signedIn} onClick={async () => { setProfileOpen(false); await supabaseAuth.signOut().catch(() => undefined); window.dispatchEvent(new Event("discipline-auth-changed")); }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"><LogOut className="size-4"/>Logout</button>
@@ -314,6 +317,17 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
         {active === "Dashboard" ? (
         <main className={`space-y-4 ${pageGutter}`}>
+          {paperMarks.positions.length > 0 && <section className="rounded-lg border border-border bg-card p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Papertrading P&amp;L</h2>
+              <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open Papertrading <ArrowRight className="inline size-4"/></button>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Kpi icon={Coins} label="Realized P&L" value={fmt(paperMarks.realized)} tone={paperMarks.realized < 0 ? "loss" : paperMarks.realized > 0 ? "profit" : undefined}/>
+              <Kpi icon={TrendingUp} label="Running P&L" value={fmt(paperMarks.unrealized)} tone={paperMarks.unrealized < 0 ? "loss" : paperMarks.unrealized > 0 ? "profit" : undefined}/>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Across saved paper accounts. Imported symbols use their last saved fill when a live quote is unavailable.</p>
+          </section>}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
             <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
             <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />

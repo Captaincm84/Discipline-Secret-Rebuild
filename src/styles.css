@@ -354,7 +354,15 @@
 .brand-wordmark { white-space:nowrap; }
 .journal-options { display:contents; }
 .journal-options-summary, .journal-scroll-hint { display:none; }
+@media (min-width: 641px) {
+  .journal-topbar { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+  .journal-topbar .journal-toolbar { display:contents; }
+  .journal-topbar .journal-toolbar > div:first-child { order:1; }
+  .journal-topbar .journal-date-filters { order:2; margin-inline:auto; }
+  .journal-topbar .journal-toolbar > div:last-child { order:3; }
+}
 @media (max-width: 640px) {
+  .journal-topbar .journal-date-filters { margin-bottom:.5rem; }
   .journal-options { display:block; border:1px solid var(--border); border-radius:.75rem; background:var(--card); }
   .journal-options-summary { display:flex; align-items:center; justify-content:space-between; gap:.5rem; padding:.7rem .85rem; cursor:pointer; list-style:none; font-size:.875rem; font-weight:600; }
   .journal-options-summary::-webkit-details-marker { display:none; }

@@ -210,8 +210,8 @@ def closed_position_rows(mt5: object, deals: tuple, open_position_ids: set[int],
         opening_order = orders_by_ticket.get(int(getattr(first_open, "order", 0)))
         closing_order = orders_by_ticket.get(int(getattr(last_close, "order", 0)))
         def historical_level(field: str) -> float | None:
-            # Brokers may record the final levels on the closing order.
-            for record in (closing_order, opening_order, last_close, first_open):
+            # Exit deals can carry the final levels after a position was modified.
+            for record in (last_close, closing_order, opening_order, first_open):
                 value = float(getattr(record, field, 0) or 0)
                 if value > 0:
                     return round(value, 8)
@@ -321,7 +321,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Sync closed MT5 trades to your Discipline Secrets Supabase account.")
     parser.add_argument("--once", action="store_true", help="sync once and exit")
     parser.add_argument("--dry-run", action="store_true", help="read MT5 trades without writing to Supabase")
-    parser.add_argument("--interval", type=int, default=60, help="poll interval in seconds (default: 60)")
+    parser.add_argument("--interval", type=int, default=15, help="poll interval in seconds (default: 15)")
     parser.add_argument("--lookback-days", type=int, default=90, help="history range to rescan each run (default: 90)")
     args = parser.parse_args()
     if args.interval < 10 or args.lookback_days < 1:

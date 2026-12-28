@@ -40,7 +40,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--connect", action="store_true")
     parser.add_argument("--state-dir", required=True, type=Path)
-    parser.add_argument("--interval", type=int, default=30)
+    parser.add_argument("--interval", type=int, default=15)
     args = parser.parse_args()
     store = SessionStore(args.state_dir)
     with (args.state_dir / "worker.lock").open("a+b") as lock:

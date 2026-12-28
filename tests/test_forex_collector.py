@@ -17,7 +17,7 @@ class FakeMt5:
     TIMEFRAME_H1 = 1
     stopped = False
 
-    def initialize(self, timeout=5000):
+    def initialize(self, *args, timeout=5000):
         return True
 
     def account_info(self):

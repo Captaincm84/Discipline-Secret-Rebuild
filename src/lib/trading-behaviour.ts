@@ -1,5 +1,6 @@
 import type { JournalReportEntry } from "./journal-report";
-export const QUICK_TRADE_MINUTES = 5;
+export const QUICK_TRADE_MINUTES = 10;
+export const LOSS_COOLDOWN_MINUTES = 15;
 export const SESSION_TRADE_LIMIT = 3;
 export const SESSION_LOSS_LIMIT = 3;
 function manualTime(date: string, time: string): number {
@@ -11,12 +12,29 @@ function manualTime(date: string, time: string): number {
   return new Date(`${date}T${String(h).padStart(2,"0")}:${m[2]}:${String(sec).padStart(2,"0")}`).getTime();
 }
 export function tradingBehaviour(entries: JournalReportEntry[], source: "manual" | "mt5") {
-  const timed = entries.map(e => ({ e, stamp: source === "mt5" ? Date.parse(e.openedAt || "") : manualTime(e.date, e.trade.time) }))
+  const timed = entries.map(e => {
+    const stamp = source === "mt5" ? Date.parse(e.openedAt || "") : manualTime(e.date, e.trade.time);
+    let closed = source === "mt5" ? Date.parse(e.closedAt || "") : manualTime(e.date, e.trade.exitTime || "");
+    if (source === "manual" && Number.isFinite(closed) && closed < stamp) {
+      const nextDay = new Date(closed); nextDay.setDate(nextDay.getDate() + 1); closed = nextDay.getTime();
+    }
+    return { e, stamp, closed };
+  })
     .filter(x => Number.isFinite(x.stamp)).sort((a,b) => a.stamp - b.stamp);
-  const quick = new Set<number>(), overtrading = new Set<number>(), qtyExceed = new Set<number>();
+  const closes = timed.filter(x => Number.isFinite(x.closed) && x.closed >= x.stamp).sort((a,b) => a.closed - b.closed);
+  const quick = new Set<number>(), lossCooldown = new Set<number>(), overtrading = new Set<number>(), qtyExceed = new Set<number>();
+  let closeIndex = 0, previous: typeof closes[number] | undefined;
   let first = 0;
   for (let i = 0; i < timed.length; i++) {
-    if (i && timed[i].stamp - timed[i-1].stamp <= QUICK_TRADE_MINUTES * 60000) quick.add(timed[i].e.trade.id);
+    while (closeIndex < closes.length && closes[closeIndex].closed <= timed[i].stamp) {
+      const candidate = closes[closeIndex++];
+      if (candidate.e.trade.id !== timed[i].e.trade.id) previous = candidate;
+    }
+    if (previous && previous.e.trade.id !== timed[i].e.trade.id) {
+      const gap = timed[i].stamp - previous.closed;
+      if (gap >= 0 && gap <= QUICK_TRADE_MINUTES * 60000 && timed[i].e.trade.profit < 0) quick.add(timed[i].e.trade.id);
+      if (gap >= 0 && gap <= LOSS_COOLDOWN_MINUTES * 60000 && previous.e.trade.profit < 0) lossCooldown.add(timed[i].e.trade.id);
+    }
     while (timed[i].stamp - timed[first].stamp > 60 * 60000) first++;
     if (i - first + 1 >= 4) overtrading.add(timed[i].e.trade.id);
   }
@@ -33,5 +51,5 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     groups.set(key, g);
   }
   const sessions = [...groups.values()].filter(g => g.trades >= SESSION_TRADE_LIMIT || g.losses >= SESSION_LOSS_LIMIT).sort((a,b) => b.day.localeCompare(a.day));
-  return { quick, overtrading, qtyExceed, sessions };
+  return { quick, lossCooldown, overtrading, qtyExceed, sessions };
 }

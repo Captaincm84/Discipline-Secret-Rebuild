@@ -62,6 +62,7 @@ export function RelaxingExercise() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [cycle, setCycle] = useState(0);
   const circleRef = useRef<HTMLDivElement>(null);
+  const orbitRef = useRef<HTMLSpanElement>(null);
   const statusRef = useRef<ExerciseStatus>("idle");
   const elapsedRef = useRef(0);
   const startedAtRef = useRef<number | null>(null);
@@ -86,6 +87,9 @@ export function RelaxingExercise() {
     }
     if (circleRef.current) {
       circleRef.current.style.transform = `scale(${snapshot.scale.toFixed(4)})`;
+    }
+    if (orbitRef.current) {
+      orbitRef.current.style.transform = `rotate(${(elapsedMs % CYCLE_MS) / CYCLE_MS * 360}deg)`;
     }
     return snapshot;
   }, []);
@@ -152,7 +156,7 @@ export function RelaxingExercise() {
           <Wind className="size-5" strokeWidth={1.7} />
         </div>
         <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-100/70">A moment to reset</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Relaxing Exercise</h1>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50 sm:text-3xl">Mind Reset</h1>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-200/70 sm:text-base">
           Follow the circle at an easy pace. The breathing cycle repeats until you exit.
         </p>
@@ -166,6 +170,9 @@ export function RelaxingExercise() {
           aria-label={status === "idle" ? "Start breathing exercise" : status === "paused" ? "Resume breathing exercise" : "Pause breathing exercise"}
           onClick={status === "idle" ? startExercise : togglePause}>
           <span ref={circleRef} className="relax-breath-circle" aria-hidden="true" />
+          <span ref={orbitRef} className="pointer-events-none absolute inset-0 rounded-full" aria-hidden="true">
+            <span className="absolute -top-1 left-1/2 size-2 -translate-x-1/2 rounded-full bg-sky-200 shadow-[0_0_9px_3px_rgba(125,211,252,0.65)] sm:size-2.5"/>
+          </span>
             <span className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center text-slate-950" aria-hidden="true">
               <span className="text-xl font-bold tracking-[0.16em] sm:text-2xl">
                 {instruction}

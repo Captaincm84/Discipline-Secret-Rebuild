@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BrainCircuit, LoaderCircle, X } from "lucide-react";
+import { BrainCircuit, LoaderCircle } from "lucide-react";
 import { tradingBehaviour, QUICK_TRADE_MINUTES } from "@/lib/trading-behaviour";
 import { useJournalReport } from "@/lib/journal-report";
 import { supabaseAuth } from "@/lib/supabase";
+import { useAccess } from "@/components/access/AccessContext";
 
 type Result = { analysis: string; model: string; trades: number; snapshotAt: string | null; syncedAt: string | null; generatedAt?: string; nextAt?:string };
 const TWELVE_HOURS=12*60*60*1000;
@@ -13,8 +14,27 @@ async function analysisSession() {
   return session;
 }
 
-export function AIAnalysis({ onUpgrade, accountId, accountLabel }: { onUpgrade?: () => void; accountId?: string; accountLabel?: string }) {
-  const [open, setOpen] = useState(false);
+export function AIAnalysisPage({ onUpgrade, onOpenJournal }: { onUpgrade?: () => void; onOpenJournal?: () => void }) {
+  const report = useJournalReport();
+  const { plan, isAdmin } = useAccess();
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3">
+      <label className="text-sm">Journal source <select value={report.source} onChange={event=>{
+        if (event.target.value === "mt5" && plan !== "Elite" && !isAdmin) { onUpgrade?.(); return; }
+        report.setSource(event.target.value as "manual" | "mt5");
+      }} className="ml-2 rounded-md border border-border bg-background px-2 py-1.5"><option value="manual">Manual</option><option value="mt5">MT5</option></select></label>
+      {report.source === "mt5" && <label className="text-sm">Account <select value={report.selectedAccountId} onChange={event=>report.selectMt5Account(event.target.value)} className="ml-2 rounded-md border border-border bg-background px-2 py-1.5"><option value="">Auto</option>{report.mt5Accounts.map(account=><option key={account.id} value={account.id}>{account.mt5_login} · {account.mt5_server}</option>)}</select></label>}
+      {onOpenJournal && <button onClick={onOpenJournal} className="text-sm text-primary">Open Journal</button>}
+    </div>
+    <AIAnalysisContent key={report.source + ":" + (report.mt5Account?.id || "manual")} onUpgrade={onUpgrade}/>
+  </div>;
+}
+
+function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
+  const currentReport = useJournalReport();
+  const accountId = currentReport.mt5Account?.id;
+  const accountLabel = currentReport.mt5Account ? currentReport.mt5Account.mt5_login + " · " + currentReport.mt5Account.mt5_server : undefined;
+  const open = true;
   const report = useJournalReport();
   const liveBehaviour=useMemo(()=>tradingBehaviour(report.entries,report.source),[report.entries,report.source]);
   const liveStats = useMemo(() => {
@@ -96,7 +116,7 @@ export function AIAnalysis({ onUpgrade, accountId, accountLabel }: { onUpgrade?:
     setLoading(true); setError("");
     try {
       const session = await analysisSession();
-      const response = await fetch("/api/ai-analysis", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ question: "Return three sections only: Positive Points, Negative Points, Improvement Steps. Flag entries within 5 minutes of the previous entry as Quick Trades and sessions with 3 or more entries as Overtrading Warning when supported by entry timestamps. Highlight 3 or more losses separately. Do not speculate about intent.", consent: true, accountId }) });
+      const response = await fetch("/api/ai-analysis", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ question: "Return three sections only: Positive Points, Negative Points, Improvement Steps. Flag losing trades entered within 10 minutes of the previous close as Quick Trades. Flag entries within 15 minutes after a losing close as loss cooldown reviews. Use actual timestamps and highlight 3 or more session losses separately. Do not speculate about intent.", consent: true, accountId }) });
       const data = await response.json().catch(() => null);
       if (response.status === 403 && data?.code === "ELITE_REQUIRED") {
         if (!controller.signal.aborted) setAccess("denied");
@@ -111,12 +131,11 @@ export function AIAnalysis({ onUpgrade, accountId, accountLabel }: { onUpgrade?:
       if (request.current === controller) { request.current = null; setLoading(false); }
     }
   };
-  const close = () => { request.current?.abort(); request.current = null; setLoading(false); setOpen(false); setError(""); };
+  const close = () => { request.current?.abort(); request.current = null; setLoading(false); setError(""); };
   return <>
-    <button type="button" onClick={() => { setAccess("checking"); setOpen(true); }} className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground hover:brightness-110"><BrainCircuit className="size-4"/>AI Analysis</button>
-    {open && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/65 p-4" onKeyDown={event => { if (event.key === "Escape") close(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="ai-analysis-title" className="max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-2xl">
-        <div className="flex items-center justify-between gap-3"><h2 id="ai-analysis-title" className="flex items-center gap-2 font-semibold"><BrainCircuit className="size-5 text-primary"/>AI Analysis</h2><button aria-label="Close analysis" onClick={close} className="rounded p-1 hover:bg-surface-alt"><X className="size-5"/></button></div>
+    {open && <div className="mx-auto w-full max-w-4xl">
+      <section aria-labelledby="ai-analysis-title" className="w-full rounded-lg border border-border bg-card p-5">
+        <div className="flex items-center justify-between gap-3"><h2 id="ai-analysis-title" className="flex items-center gap-2 font-semibold"><BrainCircuit className="size-5 text-primary"/>AI Analysis</h2></div>
         {access === "checking" && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Checking membership…</p>}
         {access === "denied" && <div className="mt-4 rounded-md border border-primary/30 bg-primary/10 p-4"><h3 className="text-sm font-semibold">Upgrade to Elite</h3><p className="mt-1 text-xs text-muted-foreground">AI Analysis is available only with an active Elite Membership.</p>{onUpgrade && <button onClick={() => { close(); onUpgrade(); }} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Upgrade to Elite</button>}</div>}
         {access === "error" && <p role="alert" className="mt-4 text-sm text-loss">Unable to verify your membership. Please try again shortly.</p>}
@@ -133,7 +152,7 @@ export function AIAnalysis({ onUpgrade, accountId, accountLabel }: { onUpgrade?:
             ["Maximum Winning Streak",String(stats.maxWin),""],["Maximum Losing Streak",String(stats.maxLoss),""]
           ].map(([label,value,sub])=><section key={label} className="rounded-lg border border-border bg-background p-3"><p className="text-xs text-muted-foreground">{label}</p><b className="mt-1 block text-lg tabular-nums text-info">{value}</b>{sub&&<p className="mt-1 text-xs text-muted-foreground">{sub}</p>}</section>)}</div>
           <section className="rounded-lg border border-profit/35 bg-profit/5 p-4"><h3 className="font-semibold text-profit">Positive Points</h3><ul className="mt-2 space-y-1 text-sm">{stats.positive.length?stats.positive.map(x=><li key={x}>• {x}</li>):<li className="text-muted-foreground">Not enough recorded evidence of positive patterns yet.</li>}</ul></section>
-          <section className="rounded-lg border border-loss/35 bg-loss/5 p-4"><h3 className="font-semibold text-loss">Negative Points</h3><ul className="mt-2 space-y-1 text-sm">{[...stats.mistakes,...stats.negative].map(x=><li key={x}>• {x}</li>)}{behaviour.quick.size>0&&<li className="text-warning">Quick Trades: {behaviour.quick.size} entries within {QUICK_TRADE_MINUTES} minutes of the previous entry.</li>}{behaviour.sessions.length>0&&<li className="text-warning">Overtrading Warning: {behaviour.sessions.length} session-days reached 3 trades.</li>}{behaviour.sessions.filter(g=>g.losses>=3).length>0&&<li className="font-semibold text-loss">High losses: {behaviour.sessions.filter(g=>g.losses>=3).length} session-days with 3 or more losing trades.</li>}{!stats.mistakes.length&&!stats.negative.length&&!behaviour.quick.size&&!behaviour.sessions.length&&<li className="text-muted-foreground">No negative patterns identified from the available data.</li>}</ul>{behaviour.sessions.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer">Session warning details</summary><div className="mt-2 space-y-1">{behaviour.sessions.map(g=><p key={g.day+g.session}>{g.day} · {g.session}: {g.trades} trades, <span className={g.losses>=3?"font-semibold text-loss":""}>{g.losses} losses ({stats.money(g.loss)} gross loss)</span></p>)}</div></details>}</section>
+          <section className="rounded-lg border border-loss/35 bg-loss/5 p-4"><h3 className="font-semibold text-loss">Negative Points</h3><ul className="mt-2 space-y-1 text-sm">{[...stats.mistakes,...stats.negative].map(x=><li key={x}>• {x}</li>)}{behaviour.quick.size>0&&<li className="text-warning">Quick Trades: {behaviour.quick.size} losing entries within {QUICK_TRADE_MINUTES} minutes of the previous close.</li>}{behaviour.sessions.length>0&&<li className="text-warning">Overtrading Warning: {behaviour.sessions.length} session-days reached 3 trades.</li>}{behaviour.sessions.filter(g=>g.losses>=3).length>0&&<li className="font-semibold text-loss">High losses: {behaviour.sessions.filter(g=>g.losses>=3).length} session-days with 3 or more losing trades.</li>}{!stats.mistakes.length&&!stats.negative.length&&!behaviour.quick.size&&!behaviour.sessions.length&&<li className="text-muted-foreground">No negative patterns identified from the available data.</li>}</ul>{behaviour.sessions.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer">Session warning details</summary><div className="mt-2 space-y-1">{behaviour.sessions.map(g=><p key={g.day+g.session}>{g.day} · {g.session}: {g.trades} trades, <span className={g.losses>=3?"font-semibold text-loss":""}>{g.losses} losses ({stats.money(g.loss)} gross loss)</span></p>)}</div></details>}</section>
           <section className="rounded-lg border-2 border-info/60 bg-info/10 p-4"><h3 className="text-lg font-bold text-info">Improvement Steps</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{behaviour.quick.size>0&&<li>Review rapid entries and record a deliberate pause and confirmation before the next entry.</li>}{behaviour.sessions.length>0&&<li>Review the session after the third entry and compare your actual activity with your planned limit.</li>}{behaviour.sessions.some(g=>g.losses>=3)&&<li>Review the losing entries separately and document which rules or conditions were present.</li>}<li>Review recorded corrections and verify the conditions behind each tagged mistake.</li><li>Compare losing patterns with profitable setups; document what was different.</li><li>Record setup confirmation and planned limits for the next session review.</li></ol></section>
           <details className="rounded-lg border border-border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer text-sm">Data limitations</summary><p className="mt-2">Only available closed trades are included. Missing annotations cannot establish trade intent, discipline or talent. Streaks follow close order; behaviour tags use MT5 entry timestamps or manual journal time. Missing entry timestamps are not guessed. These warnings are journal rules, not proof of mistakes.</p></details>
           <div className="flex flex-wrap items-center gap-2"><button disabled={loading || !accountId || !aiReady} onClick={()=>void analyze()} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{loading&&<LoaderCircle className="size-4 animate-spin"/>}{loading?"Analyzing…":"Enhance with AI"}</button><span className="text-xs text-muted-foreground">Optional · one request per 12 hours · sends up to 200 recent trades to OpenRouter</span></div>
