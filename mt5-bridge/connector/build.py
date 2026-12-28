@@ -13,8 +13,8 @@ import numpy
 
 BRIDGE = Path(__file__).resolve().parent.parent
 SOURCE = BRIDGE / "connector"
-RELEASE = BRIDGE / "releases"
-RELEASE.mkdir(exist_ok=True)
+RELEASE = Path(os.environ.get("CONNECTOR_OUTPUT_DIR", str(BRIDGE / "releases"))).resolve()
+RELEASE.mkdir(parents=True, exist_ok=True)
 PYTHON = Path(sys.base_prefix)
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 

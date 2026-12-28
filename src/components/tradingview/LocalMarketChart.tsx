@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Minus, Plus, RefreshCw } from "lucide-react";
 import type { Candle } from "@/lib/candle";
-import { isSupabaseConfigured, supabaseAuth } from "@/lib/supabase";
 
 const binanceIntervals:Record<string,string>={"1":"1m","5":"5m","15":"15m","60":"1h","240":"4h",D:"1d",W:"1w"};
 
@@ -15,14 +14,7 @@ async function loadCandles(symbol:string, interval:string, signal:AbortSignal):P
     return data.map(row=>({time:new Date(Number(row[0])).toISOString(),open:Number(row[1]),high:Number(row[2]),low:Number(row[3]),close:Number(row[4]),volume:Number(row[5])}))
       .filter(c=>[c.open,c.high,c.low,c.close,c.volume].every(Number.isFinite)&&c.low>0&&c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close));
   }
-  let session=supabaseAuth.readSession();
-  if (!isSupabaseConfigured || !session) throw Error("Market data connection requires a signed-in account.");
-  if (session.expires_at && session.expires_at*1000<Date.now()+60000) session=await supabaseAuth.refresh(session);
-  const response=await fetch("/api/chart-data?"+new URLSearchParams({symbol,interval}),{signal,headers:{Authorization:"Bearer "+session.access_token}});
-  const data=await response.json();
-  if (!response.ok) throw Error(data.error || "Market data is unavailable.");
-  if (!Array.isArray(data.candles)) throw Error("Unexpected market data.");
-  return data.candles;
+  throw Error("This symbol uses the TradingView chart.");
 }
 
 export function LocalMarketChart({symbol,interval,fullscreen,legacy}:{symbol:string;interval:string;fullscreen:boolean;legacy:()=>void}) {
@@ -32,15 +24,14 @@ export function LocalMarketChart({symbol,interval,fullscreen,legacy}:{symbol:str
   const [count,setCount]=useState(60);
   const [offset,setOffset]=useState(0);
   const [updated,setUpdated]=useState("");
-  const [autoRefresh,setAutoRefresh]=useState(false);
   const drag=useRef<{x:number;offset:number}|null>(null);
   const crypto=symbol.startsWith("BINANCE:");
-  useEffect(()=>{setCandles([]);setUpdated("");setOffset(0);setAutoRefresh(false);},[symbol,interval]);
+  useEffect(()=>{setCandles([]);setUpdated("");setOffset(0);},[symbol,interval]);
   useEffect(()=>{
-    if (!crypto && !autoRefresh) return;
-    const timer=window.setInterval(()=>{if(!document.hidden)setRevision(n=>n+1);},crypto?30000:120000);
+    if (!crypto) return;
+    const timer=window.setInterval(()=>{if(!document.hidden)setRevision(n=>n+1);},30000);
     return ()=>window.clearInterval(timer);
-  },[crypto,autoRefresh]);
+  },[crypto]);
   useEffect(()=>{
     const controller=new AbortController();
     setError("");
@@ -63,7 +54,6 @@ export function LocalMarketChart({symbol,interval,fullscreen,legacy}:{symbol:str
   };
   return <div className={fullscreen?"flex min-h-[60vh] flex-1 flex-col":"min-w-0"}>
     <div className="flex items-center justify-end gap-1 border-b border-border px-2 py-1.5">
-      {!crypto&&<label className="mr-auto flex items-center gap-1 text-[10px] text-muted-foreground"><input type="checkbox" checked={autoRefresh} onChange={e=>setAutoRefresh(e.target.checked)}/>Auto refresh</label>}
       <button aria-label="Zoom out" disabled={count>=100} onClick={()=>{setCount(n=>Math.min(100,n+10));setOffset(0);}} className="rounded border border-border p-1.5 disabled:opacity-40"><Minus className="size-3.5"/></button>
       <button aria-label="Zoom in" disabled={count<=15} onClick={()=>{setCount(n=>Math.max(15,n-10));setOffset(0);}} className="rounded border border-border p-1.5 disabled:opacity-40"><Plus className="size-3.5"/></button>
       <button aria-label="Refresh market data" onClick={()=>setRevision(n=>n+1)} className="rounded border border-border p-1.5"><RefreshCw className="size-3.5"/></button>

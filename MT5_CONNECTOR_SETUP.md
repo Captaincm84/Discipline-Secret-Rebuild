@@ -9,6 +9,13 @@
 - An expired/revoked Supabase session or different broker account requires Connect again. Never store the broker password in the connector. DPAPI encrypts saved OAuth tokens under this Windows user. Reinstalling/updates preserve the state directory.
 - Sync runs every 30 seconds; the website Journal allows 30, 60 or 120-second polling. A newly closed trade can take up to about one connector cycle plus one webpage polling cycle, depending on timing/network.
 
+## Papertrading market data
+
+- Update with `mt5-bridge/releases/paper-market-update/MT5_Connector_Setup.exe` on this computer. Exit the existing connector from its tray menu first, run Setup, then select Connect. Keep MT5 signed in and add the desired symbols to Market Watch if history is unavailable.
+- Papertrading can read up to 100 closed candles per timeframe for XAUUSD, XAGUSD, EURUSD, GBPUSD, AAPL, MSFT and TSLA when the signed-in broker provides them. Broker suffixes are matched when unambiguous. These are underlying units, not MT5 lots.
+- The displayed midpoint is a snapshot. Live paper entries are disabled when the last broker quote is more than two minutes old. Replay remains available with saved candles. MT5 data is limited to 100 candles here, including in backtests.
+- This connector reads prices and syncs snapshots to the existing Supabase account. It cannot send broker orders. The local installer is unsigned and is not committed to Git.
+
 ## Server setup
 - Apply supabase/migrations/202612210001_mt5_ai_analysis.sql and 202612210002_ai_selected_account.sql once, before activating the new connector.
 - Retain the existing callback redirect: http://127.0.0.1:8765/callback in Supabase Authentication > URL Configuration. Do not change the Google OAuth client secret.

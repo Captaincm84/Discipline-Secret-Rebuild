@@ -143,9 +143,6 @@ export function RelaxingExercise() {
             </span>
         </button>
 
-        <p className="mt-4 text-sm font-medium text-slate-100/75" aria-live="polite">
-          {status === "idle" ? "Inhale 4 seconds · Hold 4 seconds · Exhale 6 seconds" : status === "paused" ? `Paused during ${phase} · Cycle ${cycle}` : `Cycle ${cycle} · ${phase}`}
-        </p>
         {status !== "idle" && <button type="button" onClick={stopExercise} className="mt-4 rounded-md border border-sky-100/30 bg-sky-100/10 px-5 py-2 text-sm font-semibold text-slate-50 hover:bg-sky-100/20">Stop</button>}
       </div>
     </section>

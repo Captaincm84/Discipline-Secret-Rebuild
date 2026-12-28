@@ -206,7 +206,12 @@
 /* Horizontally swipe section tabs on small screens. */
 .swipe-tabs { min-width:0; display:flex; overflow-x:auto; scrollbar-width:thin; scroll-snap-type:x proximity; overscroll-behavior-x:contain; }
 .swipe-tabs > button { flex-shrink:0; white-space:nowrap; scroll-snap-align:start; }
-@media (max-width:640px) { .swipe-tabs > button { min-width:8.5rem; padding:0.75rem; } }
+.trade-field { display:flex; align-items:center; gap:.65rem; }
+@media (max-width:640px) {
+  .trade-field { display:grid; width:100%; grid-template-columns:5.75rem minmax(0,1fr); gap:.75rem; }
+  .trade-field select { min-width:0; width:100%; }
+}
+@media (max-width:640px) { .paper-section-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow:visible; } .paper-section-tabs > button { min-width:0; padding:0.65rem 2px; font-size:clamp(10px,3vw,13px); text-align:center; } }
 
 /* Daily planner: restrained color-coded icons inspired by the user's reference. */
 .planner-heading { background: radial-gradient(ellipse at 90% 0%, #3D59E81c, transparent 65%), var(--card); }
@@ -283,7 +288,7 @@
 }
 .relax-breath-orbit {
   display: grid;
-  width: min(78vw, 410px);
+  width: min(72vw, 320px);
   aspect-ratio: 1;
   place-items: center;
   border: 1px solid rgb(219 234 254 / 12%);
@@ -319,7 +324,7 @@
   filter: blur(20px);
 }
 @media (max-width: 480px) {
-  .relax-breath-orbit { width: min(84vw, 350px); }
+  .relax-breath-orbit { width: min(72vw, 290px); }
 }
 
 

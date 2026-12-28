@@ -6,6 +6,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import secrets
 import threading
 import time
@@ -20,6 +21,63 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 ENV_FILE = ROOT / ".env"
 REDIRECT_URI = "http://127.0.0.1:8765/callback"
+PAPER_SYMBOLS = ("XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "AAPL", "MSFT", "TSLA")
+_paper_cache: dict[tuple, tuple[float, object]] = {}
+_paper_symbols_cache: dict[tuple, tuple[float, list[str]]] = {}
+
+
+def read_paper_market(mt5: object, account: object) -> dict:
+    """Read-only, bounded OHLC snapshots from the signed-in terminal."""
+    result = {}
+    try:
+        identity = (str(account.login), str(account.server))
+        cached_symbols = _paper_symbols_cache.get(identity)
+        if cached_symbols and time.monotonic() - cached_symbols[0] < 300:
+            available = cached_symbols[1]
+        else:
+            available = [str(s.name) for s in (mt5.symbols_get() or ())]
+            _paper_symbols_cache[identity] = (time.monotonic(), available)
+    except (AttributeError, RuntimeError):
+        return result
+    frames = (("5m", "TIMEFRAME_M5", 300), ("15m", "TIMEFRAME_M15", 900),
+              ("1h", "TIMEFRAME_H1", 3600), ("4h", "TIMEFRAME_H4", 14400),
+              ("1d", "TIMEFRAME_D1", 86400))
+    for symbol in PAPER_SYMBOLS:
+        candidates = [name for name in available if name.upper() == symbol]
+        if not candidates:
+            candidates = [name for name in available if name.upper().startswith(symbol) and
+                          (len(name) == len(symbol) + 1 or name[len(symbol):].startswith("."))]
+        if len(candidates) != 1:
+            continue
+        broker_symbol = candidates[0]
+        try:
+            tick = mt5.symbol_info_tick(broker_symbol)
+            quote = None if tick is None else {"bid": float(tick.bid), "ask": float(tick.ask), "time": int(tick.time)}
+            if quote and (not all(math.isfinite(v) for v in quote.values()) or quote["bid"] <= 0 or quote["ask"] < quote["bid"]):
+                quote = None
+            candles = {}
+            for label, constant, seconds in frames:
+                cache_key = (str(account.login), str(account.server), broker_symbol, label)
+                cached = _paper_cache.get(cache_key)
+                if cached and time.monotonic() - cached[0] < min(seconds, 60):
+                    bars = cached[1]
+                else:
+                    rates = mt5.copy_rates_from_pos(broker_symbol, getattr(mt5, constant), 1, 100)
+                    bars = []
+                    for r in (() if rates is None else rates):
+                        bar = [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]),
+                               float(r["close"]), float(r["tick_volume"])]
+                        stamp, opening, high, low, close, volume = bar
+                        if all(math.isfinite(v) for v in bar) and stamp > 0 and low > 0 and volume >= 0 and high >= max(opening, close) and low <= min(opening, close):
+                            bars.append(bar)
+                    _paper_cache[cache_key] = (time.monotonic(), bars)
+                if bars:
+                    candles[label] = bars
+            if candles:
+                result[symbol] = {"broker_symbol": broker_symbol, "quote": quote, "candles": candles}
+        except (AttributeError, TypeError, ValueError, RuntimeError, KeyError, IndexError, OverflowError, OSError):
+            continue  # Missing instruments must not interrupt trade synchronization.
+    return result
 
 
 def load_config() -> dict[str, str]:
@@ -288,6 +346,7 @@ def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], l
     }]
     if include_snapshot:
         snapshot = read_snapshot(mt5, account, positions)
+        snapshot["paper_market"] = read_paper_market(mt5, account)
         snapshot["closed_trades_revision"] = hashlib.sha256(
             json.dumps(sorted(rows, key=lambda row: row["external_id"]), sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()

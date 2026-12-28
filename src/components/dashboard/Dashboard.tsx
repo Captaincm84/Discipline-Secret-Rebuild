@@ -317,18 +317,19 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
         {active === "Dashboard" ? (
         <main className={`space-y-4 ${pageGutter}`}>
-          <section className="rounded-lg border border-border bg-card p-4">
+          <section>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Papertrading P&amp;L</h2>
-              <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open Papertrading <ArrowRight className="inline size-4"/></button>
+              <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open <ArrowRight className="inline size-4"/></button>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Kpi icon={Coins} label="Today's P&L" value={fmt(paperSummary.todayPnl)} tone={paperSummary.todayPnl < 0 ? "loss" : paperSummary.todayPnl > 0 ? "profit" : undefined}/>
               <Kpi icon={TrendingUp} label="Total P&L" value={fmt(paperSummary.totalPnl)} tone={paperSummary.totalPnl < 0 ? "loss" : paperSummary.totalPnl > 0 ? "profit" : undefined}/>
               <Kpi icon={Layers} label="Total Trades" value={String(paperSummary.closedTrades)}/>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">Realized P&L and closing fills for the active paper account.</p>
           </section>
+          <section className="space-y-3">
+          <h2 className="font-semibold">Broker accounts</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
             <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
             <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />
@@ -339,6 +340,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <Kpi icon={Sigma} label="Profit Factor" value={profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞"} />
             <Kpi icon={Trophy} label="Win Rate" value={journalRows.length ? `${(winners.length / journalRows.length * 100).toFixed(1)}%` : "—"} tone={journalRows.length ? "profit" : undefined} />
           </div>
+          </section>
 
           <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_0.9fr]">
             <Card className="lg:col-span-2 2xl:col-span-1">

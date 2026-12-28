@@ -12,6 +12,7 @@ import { loadCryptoSymbol, loadCryptoSymbolHistory, marketIntervals, type Market
 import type { Candle } from "@/lib/candle";
 import { parseMarketCsv } from "@/lib/market-scanner";
 import { stochasticRsi } from "@/lib/technical-indicators";
+import { loadMt5PaperMarket, mt5PaperSymbols } from "@/lib/mt5-paper-market";
 
 type Guard = { entry: number; quantity: number; stop: number; target: number; side?: "Buy" | "Sell"; replayTime?: string };
 type Level = "entry" | "stop" | "target";
@@ -158,6 +159,8 @@ export function TradingSimulatorPage() {
   const pnl = mark > 0 ? paperPnl(ledger, mark) : { unrealized: 0, realized: 0 } as ReturnType<typeof paperPnl>;
   const riskReward = guard && guard.stop !== guard.entry ? Math.abs((guard.target - guard.entry) / (guard.entry - guard.stop)) : 0;
   const isCrypto = ["BTCUSDT", "ETHUSDT", "SOLUSDT"].includes(symbol);
+  const isMt5 = (mt5PaperSymbols as readonly string[]).includes(symbol) && !uploadedMarkets.has(symbol);
+  const canTrade = replayIndex !== null || isCrypto || uploadedMarkets.has(symbol) || (isMt5 && marketPrice !== null);
   const accountPositions = marks.positions.filter(p => p.key.startsWith(venue + ":"));
   const accountCash = paperAccountCash(data.paperLedgers, venue);
   const accountMarks = Object.fromEntries(marks.positions.map(p=>[p.key, p.key === id && mark > 0 ? mark : p.mark]));
@@ -191,6 +194,14 @@ export function TradingSimulatorPage() {
     const controller = new AbortController(); setLoading(true); setError(""); setLoadedFor(""); setCandles([]);
     const imported = uploadedMarkets.get(symbol);
     if (imported) { setCandles(imported); setLoadedFor(`${symbol}:${interval}`); setMarketPrice(imported.at(-1)?.close ?? null); setLoading(false); return () => controller.abort(); }
+    if (isMt5) {
+      setMarketPrice(null);
+      void loadMt5PaperMarket(symbol, interval, controller.signal).then(data=>{
+        if (!controller.signal.aborted) { setCandles(data.candles); setMarketPrice(data.price); setLoadedFor(`${symbol}:${interval}`); }
+      }).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"MT5 data unavailable.");})
+        .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+      return () => controller.abort();
+    }
     if (!isCrypto) { setCandles([]); setLoadedFor(""); setMarketPrice(null); setLoading(false); return () => controller.abort(); }
     setMarketPrice(null);
     const historical = tab === "backtest";
@@ -201,7 +212,7 @@ export function TradingSimulatorPage() {
       .then(rows => { if (!controller.signal.aborted) { setCandles(rows); setLoadedFor(`${symbol}:${interval}`); } }).catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Could not load candles."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [symbol, interval, uploadedMarkets, isCrypto, tab]);
+  }, [symbol, interval, uploadedMarkets, isCrypto, isMt5, tab]);
 
   useEffect(() => {
     let active = true;
@@ -212,14 +223,21 @@ export function TradingSimulatorPage() {
 
   useEffect(() => {
     if (tab !== "trade" || replayIndex !== null) return;
-    if (!isCrypto) return;
+    if (!isCrypto && !isMt5) return;
     let closing = false;
     const checkPrice = async () => {
       try {
-        const response = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(symbol)}`);
-        if (!response.ok) throw Error("Ticker unavailable.");
-        const quote = await response.json();
-        const price = Number(quote.price);
+        let price: number;
+        if (isMt5) {
+          const data=await loadMt5PaperMarket(symbol,interval);
+          if (data.price===null) {setMarketPrice(null); return;}
+          price=data.price;
+          setCandles(data.candles);
+        } else {
+          const response = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(symbol)}`);
+          if (!response.ok) throw Error("Ticker unavailable.");
+          price = Number((await response.json()).price);
+        }
         if (!Number.isFinite(price) || price <= 0) throw Error("Invalid ticker.");
         setMarketPrice(price);
         if (pending && !pending.replayTime && Math.abs(ledger.units) < 1e-10) {
@@ -245,12 +263,12 @@ export function TradingSimulatorPage() {
         const next = applyAccountPaperFill(data.paperLedgers, id, { side: short ? "Buy" : "Sell", quantity: Math.min(guard.quantity, Math.abs(ledger.units)), price: fillPrice, time: new Date().toISOString(), kind: "Manual", model: "Close" }, accountMarks);
         update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
         setMessage(`Paper position closed at ${money(fillPrice)} (${stopHit ? "stop loss" : "target"}).`);
-      } catch { /* Keep the last known mark when the public feed is briefly unavailable. */ }
+      } catch { if (isMt5) setMarketPrice(null); }
     };
     void checkPrice();
-    const timer = window.setInterval(() => void checkPrice(), 5000);
+    const timer = window.setInterval(() => void checkPrice(), isMt5 ? 30000 : 5000);
     return () => window.clearInterval(timer);
-  }, [symbol, tab, id, guard?.stop, guard?.target, guard?.quantity, pending, ledger.units, ledger.fills.length, isCrypto, replayIndex]);
+  }, [symbol, interval, tab, id, guard?.stop, guard?.target, guard?.quantity, pending, ledger.units, ledger.fills.length, isCrypto, isMt5, replayIndex]);
 
   useEffect(() => {
     if (!replayPlaying || replayIndex === null) return;
@@ -295,7 +313,7 @@ export function TradingSimulatorPage() {
   }, [chartFullscreen]);
 
   function trade(side: "Buy" | "Sell") {
-    if (!last || !mark || loadedFor !== symbol + ":" + interval) return;
+    if (!last || !mark || !canTrade || loadedFor !== symbol + ":" + interval) return;
     const qty = Number(quantity);
     try {
       if (!Number.isFinite(qty) || qty <= 0) throw Error("Enter a quantity greater than zero.");
@@ -310,7 +328,7 @@ export function TradingSimulatorPage() {
       if (!closing && !validPaperLevels(side, plan.entry, stop, target))
         throw Error("Set SL and TP below/above entry for Buy, or above/below entry for Sell.");
       if (!closing && plan.entryEdited && Math.abs(plan.entry - mark) > mark * 0.000001) {
-        if (!isCrypto && replayIndex === null) throw Error("Pending entries require a live crypto quote or replay.");
+        if (!isCrypto && !isMt5 && replayIndex === null) throw Error("Pending entries require a live quote or replay.");
         update({ paperPendingEntries: { ...data.paperPendingEntries, [id]: { entry: plan.entry, stop, target, quantity: qty,
           side, kind: entryKind(side, plan.entry, mark), replayTime: replayIndex === null ? undefined : candles[replayIndex]?.time } } });
         setMessage("Paper entry pending until the configured price is reached."); return;
@@ -327,7 +345,7 @@ export function TradingSimulatorPage() {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Paper order was not accepted."); }
   }
   function exitTrade() {
-    if (!last || loadedFor !== symbol + ":" + interval || !mark || Math.abs(ledger.units) < 1e-10) return;
+    if (!last || loadedFor !== symbol + ":" + interval || !mark || !canTrade || Math.abs(ledger.units) < 1e-10) return;
     try {
       const next = applyAccountPaperFill(data.paperLedgers, id, { side: ledger.units > 0 ? "Sell" : "Buy", quantity: Math.abs(ledger.units), price: mark, time: replayIndex === null ? new Date().toISOString() : (candles[replayIndex]?.time || new Date().toISOString()), kind: "Manual", model: "Close" }, accountMarks);
       update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: Object.fromEntries(Object.entries(data.paperTradeGuards || {}).filter(([key]) => key !== id)) });
@@ -357,11 +375,11 @@ export function TradingSimulatorPage() {
     ["dashboard", "Dashboard"], ["trade", "Paper Trade"], ["journal", "Journal"], ["backtest", "Backtest"],
   ] as const;
   const swipe = useTabSwipe(tabs.map(([value])=>value), tab, setTab);
-  const symbolSelect = (label: string) => <label className="text-sm">{label}<select value={symbol} onChange={e=>setSymbol(e.target.value)} className="ml-2 rounded-md border border-border bg-background px-3 py-2"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>{[...uploadedMarkets.keys()].map(x=><option key={x}>{x}</option>)}</select></label>;
+  const symbolSelect = (label: string) => <label className="trade-field text-sm">{label}<select value={symbol} onChange={e=>setSymbol(e.target.value)} className="rounded-md border border-border bg-background px-3 py-2"><optgroup label="Binance crypto">{["BTCUSDT","ETHUSDT","SOLUSDT"].map(x=><option key={x}>{x}</option>)}</optgroup><optgroup label="MT5 broker · read-only data">{mt5PaperSymbols.map(x=><option key={x}>{x}</option>)}</optgroup>{[...uploadedMarkets.keys()].filter(x=>!["BTCUSDT","ETHUSDT","SOLUSDT"].includes(x)&&!(mt5PaperSymbols as readonly string[]).includes(x)).map(x=><option key={x}>{x}</option>)}</select></label>;
   const pnlTone = (value: number) => value < 0 ? "text-loss" : "text-profit";
 
   return <div {...swipe} className="tab-swipe-page min-w-0 space-y-4">
-    <nav aria-label="Papertrading sections" className="swipe-tabs border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`shrink-0 whitespace-nowrap px-3 py-2.5 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
+    <nav aria-label="Papertrading sections" className="paper-section-tabs swipe-tabs border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`shrink-0 whitespace-nowrap px-3 py-2.5 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
 
     {tab === "dashboard" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Paper account overview</h2><p className="mt-1 text-sm text-muted-foreground">{symbol} · {loading?"Updating market mark…":`Mark ${money(mark)}`}</p></div><button onClick={()=>setTab("trade")} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open paper trade</button></div>
@@ -371,7 +389,7 @@ export function TradingSimulatorPage() {
         {accountPositions.some(p=>Math.abs(p.ledger.units)>1e-10) ? <div className="mt-3 divide-y divide-border">
           {accountPositions.filter(p=>Math.abs(p.ledger.units)>1e-10).map(p=><div key={p.key} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
             <div><strong>{p.symbol}</strong><p className="text-xs text-muted-foreground">{p.ledger.units > 0 ? "Long" : "Short"} - {money(Math.abs(p.ledger.units))} @ {money(p.averageEntry)}</p></div>
-            <div><span className="text-xs text-muted-foreground">Running P&L</span><p className={pnlTone(p.key===id ? pnl.unrealized : p.unrealized)}>{money(p.key===id ? pnl.unrealized : p.unrealized)}</p></div>
+            <div><span className="text-xs text-muted-foreground">Running P&L{!p.isLive && p.key!==id ? " · last saved mark" : ""}</span><p className={pnlTone(p.key===id ? pnl.unrealized : p.unrealized)}>{money(p.key===id ? pnl.unrealized : p.unrealized)}</p></div>
             <button onClick={()=>{setSymbol(p.symbol);setTab("trade");}} className="rounded-md border border-border px-3 py-2 text-xs">View trade</button>
           </div>)}
         </div> : <p className="mt-2 text-sm text-muted-foreground">No open paper positions.</p>}
@@ -381,7 +399,7 @@ export function TradingSimulatorPage() {
     </div>}
 
     {tab === "trade" && <div className="space-y-4">
-      <section className="rounded-xl border border-border bg-card p-4"><div className="mb-3 flex flex-wrap items-center gap-2">{symbolSelect("Symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-sm">Indicator <select value={indicator} onChange={e=>setIndicator(e.target.value as Indicator)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{["EMA 20","SMA 20","Bollinger Bands","VWAP","RSI 14","Stochastic RSI"].map(x=><option key={x}>{x}</option>)}</select></label><details className="rounded-md border border-border px-3 py-2 text-xs"><summary className="cursor-pointer">Advanced · import CSV (optional)</summary><p className="mt-2 max-w-sm text-muted-foreground">Only use this if you already have historical candle data for another symbol. Crypto candles load automatically; you can skip this.</p><label className="mt-2 inline-block cursor-pointer rounded-md border border-border px-3 py-2">Choose candle CSV<input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const parsed=parseMarketCsv(await file.text());setUploadedMarkets(current=>new Map([...current,...parsed]));const imported=[...parsed.keys()][0];if(imported){setSymbol(imported);setCandles(parsed.get(imported)||[]);}setError("");}catch(err){setError(err instanceof Error?err.message:"Could not read candle CSV.");}e.target.value="";}}/></label><p className="mt-2 text-muted-foreground">CSV columns: symbol,time,open,high,low,close,volume.</p></details><span className="text-xs text-muted-foreground">{loading?"Loading…":mark?`Paper mark ${money(mark)} · ${isCrypto?"Binance":"imported CSV"}`:""}</span></div>
+      <section className="rounded-xl border border-border bg-card p-4"><div className="mb-3 flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center">{symbolSelect("Symbol")}<label className="trade-field text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><label className="trade-field text-sm">Indicator <select value={indicator} onChange={e=>setIndicator(e.target.value as Indicator)} className="rounded-md border border-border bg-background px-3 py-2">{["EMA 20","SMA 20","Bollinger Bands","VWAP","RSI 14","Stochastic RSI"].map(x=><option key={x}>{x}</option>)}</select></label><details className="rounded-md border border-border px-3 py-2 text-xs"><summary className="cursor-pointer">Advanced · import CSV (optional)</summary><p className="mt-2 max-w-sm text-muted-foreground">Only use this if you already have historical candle data for another symbol. Crypto and connected MT5 symbols load automatically; you can skip this.</p><label className="mt-2 inline-block cursor-pointer rounded-md border border-border px-3 py-2">Choose candle CSV<input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const parsed=parseMarketCsv(await file.text());setUploadedMarkets(current=>new Map([...current,...parsed]));const imported=[...parsed.keys()][0];if(imported){setSymbol(imported);setCandles(parsed.get(imported)||[]);}setError("");}catch(err){setError(err instanceof Error?err.message:"Could not read candle CSV.");}e.target.value="";}}/></label><p className="mt-2 text-muted-foreground">CSV columns: symbol,time,open,high,low,close,volume.</p></details><span className="text-xs text-muted-foreground">{loading?"Loading…":mark?`Paper mark ${money(mark)} · ${isCrypto?"Binance":isMt5?"MT5 midpoint":"imported CSV"}`:""}</span></div>
         <div className={chartFullscreen ? "fixed inset-0 z-[100] overflow-y-auto bg-background p-4" : "relative"}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Running P&amp;L <strong className={`ml-1 ${Math.abs(ledger.units)>1e-10?pnlTone(pnl.unrealized):"text-muted-foreground"}`}>{Math.abs(ledger.units)>1e-10?money(pnl.unrealized):"—"}</strong></p><button onClick={()=>setChartFullscreen(value=>!value)} className="rounded-md border border-border px-3 py-1.5 text-xs">{chartFullscreen?"Exit Full Screen":"Full Screen"}</button></div>
           {error?<p role="alert" className="py-16 text-center text-sm text-loss">{error}</p>:<CandleChart candles={chartCandles} entry={levels.entry} stop={levels.stop} target={levels.target} indicator={indicator} draggable={Boolean(last) && !pending} entryEditable={Boolean(last) && !guard && !pending} onLevel={moveLevel}/>}
@@ -398,7 +416,14 @@ export function TradingSimulatorPage() {
 
         </div>
       </section>
-      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Account cash",value:money(accountCash),color:"text-sky-400"},{label:"Open units · symbol",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/><div className="mt-4 grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
+      <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Account cash",value:money(accountCash),color:"text-sky-400"},{label:"Open units · symbol",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button disabled={!last || !canTrade || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
+        <button disabled={!last || !canTrade || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
+        <button disabled={!last || !canTrade || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Exit Trade</button>
+      </div>
+      {isMt5 && marketPrice===null && candles.length>0 && replayIndex===null && <p role="status" className="mt-2 text-xs text-warning">No recent broker quote. Start replay to practice with the saved candles.</p>}
+      <div className="mt-4 grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
         {(["entry","stop","target"] as const).map(level=><label key={level} className="text-xs text-muted-foreground">{level==="entry"?"Entry":level==="stop"?"Stop Loss":"Take Profit"}
           <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={Boolean(pending)||(level==="entry"&&Boolean(guard))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
             onChange={event=>setLevelDrafts(current=>({...current,[level]:event.target.value}))} onBlur={()=>{const draft=levelDrafts[level];if(draft!==undefined)moveLevel(level,Number(draft));setLevelDrafts(current=>({...current,[level]:undefined}));}}
@@ -407,12 +432,9 @@ export function TradingSimulatorPage() {
         <label className="text-xs text-muted-foreground">Quantity<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/></label>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button disabled={!last || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
-        <button disabled={!last || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
-        <button disabled={!last || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Exit Trade</button>
         {pending && <button type="button" onClick={()=>{update({paperPendingEntries:Object.fromEntries(Object.entries(data.paperPendingEntries||{}).filter(([key])=>key!==id))});setMessage("Pending paper entry cancelled.");}} className="rounded-md border border-border px-3 py-2 text-xs">Cancel pending entry</button>}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Set SL below and TP above entry for Buy. Reverse the levels for Sell. Default levels mirror automatically for Sell.</p>
+      <p className="mt-2 text-xs text-muted-foreground">Quantity is in underlying units, not MT5 lots. Set SL below and TP above entry for Buy. Reverse the levels for Sell. Default levels mirror automatically for Sell.</p>
       <p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
     </div>}
 
@@ -429,6 +451,6 @@ export function TradingSimulatorPage() {
       </div>)}
       <p role="status" className="mt-2 text-xs text-muted-foreground">{message}</p>
     </details>}
-    {tab === "backtest" && <><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">{symbolSelect("Backtest symbol")}<label className="text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="ml-2 rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><span className="text-xs text-muted-foreground">{loading?"Loading up to 5,000 recent candles…":uploadedMarkets.has(symbol)?`${candles.length} imported candles ready`:`${candles.length} recent closed candles loaded automatically`}</span>{error&&<span role="alert" className="text-sm text-loss">{error}</span>}</div><SimpleBacktestPanel symbol={`${venue} · ${symbol}`} candles={candles} loading={loading}/></>}
+    {tab === "backtest" && <><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">{symbolSelect("Backtest symbol")}<label className="trade-field text-sm">Timeframe <select value={interval} onChange={e=>setInterval(e.target.value as MarketInterval)} className="rounded-md border border-border bg-background px-3 py-2">{marketIntervals.map(x=><option key={x}>{x}</option>)}</select></label><span className="text-xs text-muted-foreground">{loading?"Loading up to 5,000 recent candles…":uploadedMarkets.has(symbol)?`${candles.length} imported candles ready`:`${candles.length} recent closed candles loaded automatically`}</span>{error&&<span role="alert" className="text-sm text-loss">{error}</span>}</div><SimpleBacktestPanel symbol={`${venue} · ${symbol}`} candles={candles} loading={loading}/></>}
   </div>;
 }
