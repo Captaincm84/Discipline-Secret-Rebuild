@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Activity, CandlestickChart, CircleHelp, Maximize2, Minimize2, Search } from "lucide-react";
+import { Activity, CandlestickChart, CircleHelp, Maximize2, Minimize2, Search, X } from "lucide-react";
 import { LocalMarketChart } from "./LocalMarketChart";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
@@ -33,6 +33,7 @@ const intervals = [
 
 function TradingViewEmbed({ symbol, interval }: ChartSettings) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
@@ -85,9 +86,10 @@ function TradingViewEmbed({ symbol, interval }: ChartSettings) {
       if (iframeTimer) window.clearTimeout(iframeTimer);
       container.replaceChildren();
     };
-  }, [symbol, interval]);
+  }, [symbol, interval, revision]);
 
   return <div className="relative h-[300px] w-full overflow-hidden bg-[#0f172a] sm:h-[340px] xl:h-[370px]">
+    <button type="button" onClick={()=>setRevision(value=>value+1)} aria-label="Close chart search" title="Close chart search" className="absolute right-2 top-12 z-20 grid size-8 place-items-center rounded-md border border-border bg-card text-foreground shadow hover:bg-surface-alt"><X className="size-4"/></button>
     <div ref={containerRef} className="tradingview-widget-container h-full w-full" />
     {status !== "ready" && <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0f172a] px-5 text-center">
       {status === "loading" ? <><Activity className="size-6 animate-pulse text-primary" /><span className="text-sm font-medium">Loading TradingView chart…</span></> : <><CandlestickChart className="size-7 text-muted-foreground" /><span className="text-sm font-medium">{symbol}</span><span className="text-xs text-muted-foreground">Chart embed is unavailable right now. Check your connection and try again.</span></>}

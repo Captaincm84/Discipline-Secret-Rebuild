@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useId } from "react";
 import { Play, Pause, SkipBack, SkipForward, Square } from "lucide-react";
 import { SimpleBacktestPanel } from "@/components/trading/SimpleBacktestPanel";
 import { useAccountWorkspace } from "@/lib/account-workspace";
@@ -50,13 +50,17 @@ function loadOpenTickEngine() {
 function CandleChart({ candles, stop, target, entry, indicator, draggable, entryEditable, onLevel }: { candles: Candle[]; stop: number; target: number; entry: number; indicator: Indicator; draggable: boolean; entryEditable: boolean; onLevel: (which: Level, value: number) => void }) {
   const [dragValues, setDragValues] = useState<Partial<Record<Level, number>>>({});
   const [priceScale, setPriceScale] = useState(1);
-  const rows = candles.slice(-65);
+  const [pricePan, setPricePan] = useState(0);
+  const [barOffset, setBarOffset] = useState(0);
+  const clipId = useId();
+  const end = Math.max(1, candles.length - Math.min(barOffset, Math.max(0, candles.length-10)));
+  const rows = candles.slice(Math.max(0,end-65),end);
   if (!rows.length) return <div className="grid h-72 place-items-center text-sm text-muted-foreground">Load candles to view the chart.</div>;
   const shownStop = dragValues.stop ?? stop, shownTarget = dragValues.target ?? target, shownEntry = dragValues.entry ?? entry;
   const min = Math.min(...rows.map(c => c.low), stop, entry, target), max = Math.max(...rows.map(c => c.high), stop, entry, target);
   const pad = (max - min || max * .01) * .09, baseLow = Math.max(0, min - pad), baseHigh = max + pad;
-  const center = (baseLow + baseHigh) / 2, range = (baseHigh - baseLow) / priceScale;
-  const low = Math.max(0, center - range / 2), high = center + range / 2;
+  const center = (baseLow + baseHigh) / 2 + pricePan*(baseHigh-baseLow), range = (baseHigh - baseLow) / priceScale;
+  const low = center - range / 2, high = center + range / 2;
   const y = (p: number) => 16 + (high - p) / (high - low || 1) * 254;
   const step = 760 / rows.length;
   const bars: EngineBar[] = rows.map(c => ({ t: Math.floor(Date.parse(c.time) / 1000), o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume }));
@@ -86,6 +90,7 @@ function CandleChart({ candles, stop, target, entry, indicator, draggable, entry
   const latestD = latestValue(momentum?.d);
   function drag(which: Level, event: React.PointerEvent<SVGLineElement>) {
     event.preventDefault();
+    event.stopPropagation();
     const svg = event.currentTarget.ownerSVGElement; if (!svg) return;
     const rect = svg.getBoundingClientRect();
     let nextValue = which === "stop" ? shownStop : which === "target" ? shownTarget : shownEntry;
@@ -95,13 +100,27 @@ function CandleChart({ candles, stop, target, entry, indicator, draggable, entry
   }
   function dragPriceScale(event: React.PointerEvent<SVGRectElement>) {
     event.preventDefault();
+    event.stopPropagation();
     const startY = event.clientY, startScale = priceScale;
     const move = (pointer: PointerEvent) => setPriceScale(Math.max(.5, Math.min(12, startScale * Math.exp((startY - pointer.clientY) * .01))));
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up, { once: true });
   }
-  return <div className="space-y-2" data-swipe-ignore><svg viewBox="0 0 820 300" className="w-full touch-none" role="img" aria-label="Candlestick chart with draggable stop and target levels">
+  const resetView = () => { setPriceScale(1); setPricePan(0); setBarOffset(0); };
+  function panChart(event: React.PointerEvent<SVGSVGElement>) {
+    if(event.button!==0) return;
+    event.preventDefault();
+    const rect=event.currentTarget.getBoundingClientRect(), startX=event.clientX, startY=event.clientY, startPan=pricePan, startOffset=barOffset;
+    const move=(pointer:PointerEvent)=>{
+      setPricePan(startPan+(pointer.clientY-startY)/rect.height*300/254/priceScale);
+      setBarOffset(Math.max(0,Math.min(Math.max(0,candles.length-10),startOffset+Math.round((pointer.clientX-startX)/rect.width*820/step))));
+    };
+    const up=()=>{window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);window.removeEventListener("pointercancel",up);};
+    window.addEventListener("pointermove",move);window.addEventListener("pointerup",up);window.addEventListener("pointercancel",up);
+  }
+  return <div className="space-y-2 overflow-hidden" data-swipe-ignore><div className="flex justify-end"><button onClick={resetView} className="rounded border border-border px-2 py-1 text-xs">Reset view</button></div><svg onPointerDown={panChart} onDoubleClick={resetView} viewBox="0 0 820 300" className="w-full touch-none overflow-hidden cursor-grab active:cursor-grabbing" role="img" aria-label="Candlestick chart with draggable stop and target levels">
     {[0,1,2,3,4].map(i => { const p = low + (high - low) * i / 4; return <g key={i}><line x1="0" x2="770" y1={y(p)} y2={y(p)} stroke="currentColor" opacity=".12"/><text x="776" y={y(p)+4} fontSize="10" fill="currentColor" opacity=".7">{p.toPrecision(5)}</text></g>; })}
+    <defs><clipPath id={clipId}><rect width="770" height="280"/></clipPath></defs><g clipPath={`url(#${clipId})`}>
     {rows.map((c,i) => { const x = step * (i + .5), color = c.close >= c.open ? "#20b887" : "#ef6464"; return <g key={c.time}><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={color}/><rect x={x-step*.3} y={Math.min(y(c.open),y(c.close))} width={Math.max(1,step*.6)} height={Math.max(1,Math.abs(y(c.open)-y(c.close)))} fill={color}/></g>; })}
     {paths.map(line => <polyline key={line.label} points={line.coordinates} fill="none" stroke={line.color} strokeWidth="1.5"/>)}
     <line x1="0" x2="770" y1={y(shownEntry)} y2={y(shownEntry)} stroke="#60a5fa" strokeDasharray="4 4" pointerEvents="none"/>
@@ -109,7 +128,7 @@ function CandleChart({ candles, stop, target, entry, indicator, draggable, entry
     <text x="5" y={y(shownEntry)-5} fill="#60a5fa" fontSize="11" pointerEvents="none">Entry {shownEntry.toPrecision(6)}</text>
     <line onPointerDown={draggable ? e=>drag("stop",e) : undefined} x1="0" x2="770" y1={y(shownStop)} y2={y(shownStop)} stroke="#ef6464" strokeWidth="14" strokeOpacity={draggable ? 0.01 : 0} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><line x1="0" x2="770" y1={y(shownStop)} y2={y(shownStop)} stroke="#ef6464" strokeWidth="3" pointerEvents="none"/><text x="5" y={y(shownStop)-5} fill="#ef6464" fontSize="11" pointerEvents="none">SL {shownStop.toPrecision(6)}</text>
     <line onPointerDown={draggable ? e=>drag("target",e) : undefined} x1="0" x2="770" y1={y(shownTarget)} y2={y(shownTarget)} stroke="#20b887" strokeWidth="14" strokeOpacity={draggable ? 0.01 : 0} pointerEvents={draggable ? "stroke" : "none"} className={draggable ? "cursor-ns-resize" : ""}/><line x1="0" x2="770" y1={y(shownTarget)} y2={y(shownTarget)} stroke="#20b887" strokeWidth="3" pointerEvents="none"/><text x="5" y={y(shownTarget)-5} fill="#20b887" fontSize="11" pointerEvents="none">Target {shownTarget.toPrecision(6)}</text>
-    <rect x="772" y="0" width="48" height="300" fill="transparent" pointerEvents="all" className="cursor-ns-resize touch-none" onPointerDown={dragPriceScale} onDoubleClick={()=>setPriceScale(1)}><title>Drag the price scale up or down to zoom. Double-click to reset.</title></rect>
+    </g><rect x="772" y="0" width="48" height="300" fill="transparent" pointerEvents="all" className="cursor-ns-resize touch-none" onPointerDown={dragPriceScale} onDoubleClick={resetView}><title>Drag the price scale up or down to zoom. Double-click to reset.</title></rect>
   </svg>{momentum && <svg viewBox="0 0 820 130" className="w-full" role="img" aria-label={indicator === "RSI 14" ? "Relative strength index, 14 period" : "Stochastic RSI, K and D lines"}>
     {[indicator === "RSI 14" ? 30 : 20, indicator === "RSI 14" ? 70 : 80].map(level => <g key={level}><line x1="0" x2="770" y1={momentumY(level)} y2={momentumY(level)} stroke="currentColor" strokeDasharray="4 4" opacity=".3"/><text x="776" y={momentumY(level)+4} fontSize="10" fill="currentColor" opacity=".7">{level}</text></g>)}
     {momentumPaths.map(line => <polyline key={line.label} points={line.coordinates} fill="none" stroke={line.color} strokeWidth="2"/>)}
@@ -395,7 +414,7 @@ export function TradingSimulatorPage() {
         </div> : <p className="mt-2 text-sm text-muted-foreground">No open paper positions.</p>}
         <p className="mt-2 text-xs text-muted-foreground">Imported symbols use the last saved fill when a live quote is unavailable.</p>
       </section>
-      <section className="rounded-xl border border-border bg-card p-4"><div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Recent paper activity</h2><button onClick={()=>setTab("journal")} className="text-sm text-primary">View trade history</button></div>{venueHistory.length?<div className="mt-3 divide-y divide-border">{venueHistory.slice(0,5).map((fill,index)=><div key={`${fill.symbol}-${fill.time}-${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span><strong>{fill.symbol}</strong> · <span className={fill.side==="Buy"?"text-profit":"text-loss"}>{fill.side}</span> · {money(fill.quantity)} @ {money(fill.price)}</span><span className="text-xs text-muted-foreground">{new Date(fill.time).toLocaleString()}</span></div>)}</div>:<p className="mt-2 text-sm text-muted-foreground">No paper trades yet.</p>}</section>
+      <section className="rounded-xl border border-border bg-card p-4"><div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Recent paper activity</h2><button onClick={()=>setTab("journal")} className="text-sm text-primary">View trade history</button></div>{venueHistory.length?<div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="py-2">Trade</th><th className="py-2 text-right">Profit</th><th className="py-2 text-right">Date &amp; time</th></tr></thead><tbody className="divide-y divide-border">{venueHistory.slice(0,5).map((fill,index)=><tr key={`${fill.symbol}-${fill.time}-${index}`}><td className="py-2"><strong>{fill.symbol}</strong> · <span className={fill.side==="Buy"?"text-profit":"text-loss"}>{fill.side}</span> · {money(fill.quantity)} @ {money(fill.price)}</td><td className={`px-3 py-2 text-right tabular-nums ${fill.profit===null?"text-muted-foreground":pnlTone(fill.profit)}`}>{fill.profit===null?"—":money(fill.profit)}</td><td className="py-2 text-right text-xs text-muted-foreground">{new Date(fill.time).toLocaleString()}</td></tr>)}</tbody></table></div>:<p className="mt-2 text-sm text-muted-foreground">No paper trades yet.</p>}</section>
     </div>}
 
     {tab === "trade" && <div className="space-y-4">
@@ -417,19 +436,21 @@ export function TradingSimulatorPage() {
         </div>
       </section>
       <section className="rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards items={[{label:"Account cash",value:money(accountCash),color:"text-sky-400"},{label:"Open units · symbol",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button disabled={!last || !canTrade || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
-        <button disabled={!last || !canTrade || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
-        <button disabled={!last || !canTrade || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Exit Trade</button>
-      </div>
+
       {isMt5 && marketPrice===null && candles.length>0 && replayIndex===null && <p role="status" className="mt-2 text-xs text-warning">No recent broker quote. Start replay to practice with the saved candles.</p>}
       <div className="mt-4 grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
+        <label className="text-xs text-muted-foreground">Quantity<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/></label>
         {(["entry","stop","target"] as const).map(level=><label key={level} className="text-xs text-muted-foreground">{level==="entry"?"Entry":level==="stop"?"Stop Loss":"Take Profit"}
           <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={Boolean(pending)||(level==="entry"&&Boolean(guard))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
             onChange={event=>setLevelDrafts(current=>({...current,[level]:event.target.value}))} onBlur={()=>{const draft=levelDrafts[level];if(draft!==undefined)moveLevel(level,Number(draft));setLevelDrafts(current=>({...current,[level]:undefined}));}}
             className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/>
         </label>)}
-        <label className="text-xs text-muted-foreground">Quantity<input value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/></label>
+
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button disabled={!last || !canTrade || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
+        <button disabled={!last || !canTrade || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
+        <button disabled={!last || !canTrade || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Exit</button>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         {pending && <button type="button" onClick={()=>{update({paperPendingEntries:Object.fromEntries(Object.entries(data.paperPendingEntries||{}).filter(([key])=>key!==id))});setMessage("Pending paper entry cancelled.");}} className="rounded-md border border-border px-3 py-2 text-xs">Cancel pending entry</button>}
@@ -438,7 +459,7 @@ export function TradingSimulatorPage() {
       <p role="status" className="mt-2 min-h-5 text-xs text-muted-foreground">{message || "All orders are simulated in this account."}</p></section>
     </div>}
 
-    {tab === "journal" && <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Paper trade journal</h2><p className="mt-1 text-sm text-muted-foreground">All saved paper fills for this account, across symbols. No real orders are included.</p></div><span className="text-sm text-muted-foreground">{venueHistory.length} fills</span></div>{venueHistory.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Date &amp; time</th><th className="px-3 py-2 font-medium">Symbol</th><th className="px-3 py-2 font-medium">Side</th><th className="px-3 py-2 text-right font-medium">Quantity</th><th className="px-3 py-2 text-right font-medium">Fill price</th><th className="px-3 py-2 text-right font-medium">Value</th><th className="px-3 py-2 text-right font-medium">Profit</th></tr></thead><tbody className="divide-y divide-border">{venueHistory.map((fill,index)=><tr key={`${fill.symbol}-${fill.time}-${index}`}><td className="px-3 py-3 text-muted-foreground">{new Date(fill.time).toLocaleString()}</td><td className="px-3 py-3 font-medium">{fill.symbol}</td><td className={`px-3 py-3 font-medium ${fill.side==="Buy"?"text-profit":"text-loss"}`}>{fill.side}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.price)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity*fill.price)}</td><td className={`px-3 py-3 text-right font-medium tabular-nums ${fill.profit===null?"text-muted-foreground":pnlTone(fill.profit)}`}>{fill.profit===null?"—":money(fill.profit)}</td></tr>)}</tbody></table></div>:<div className="mt-4 rounded-lg border border-dashed border-border p-8 text-center"><p className="font-medium">Your trade history is empty</p><p className="mt-1 text-sm text-muted-foreground">Paper fills from the Paper Trade section will appear here.</p><button onClick={()=>setTab("trade")} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Go to Paper Trade</button></div>}</section>}
+    {tab === "journal" && <section className="rounded-xl border border-border bg-card p-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Paper trade journal</h2><p className="mt-1 text-sm text-muted-foreground">All saved paper fills for this account, across symbols. No real orders are included.</p></div><span className="text-sm text-muted-foreground">{venueHistory.length} fills</span></div>{venueHistory.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-border text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Date &amp; time</th><th className="px-3 py-2 font-medium">Symbol</th><th className="px-3 py-2 font-medium">Side</th><th className="px-3 py-2 text-right font-medium">Quantity</th><th className="px-3 py-2 text-right font-medium">Profit</th><th className="px-3 py-2 text-right font-medium">Fill price</th><th className="px-3 py-2 text-right font-medium">Value</th></tr></thead><tbody className="divide-y divide-border">{venueHistory.map((fill,index)=><tr key={`${fill.symbol}-${fill.time}-${index}`}><td className="px-3 py-3 text-muted-foreground">{new Date(fill.time).toLocaleString()}</td><td className="px-3 py-3 font-medium">{fill.symbol}</td><td className={`px-3 py-3 font-medium ${fill.side==="Buy"?"text-profit":"text-loss"}`}>{fill.side}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity)}</td><td className={`px-3 py-3 text-right font-medium tabular-nums ${fill.profit===null?"text-muted-foreground":pnlTone(fill.profit)}`}>{fill.profit===null?"—":money(fill.profit)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.price)}</td><td className="px-3 py-3 text-right tabular-nums">{money(fill.quantity*fill.price)}</td></tr>)}</tbody></table></div>:<div className="mt-4 rounded-lg border border-dashed border-border p-8 text-center"><p className="font-medium">Your trade history is empty</p><p className="mt-1 text-sm text-muted-foreground">Paper fills from the Paper Trade section will appear here.</p><button onClick={()=>setTab("trade")} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Go to Paper Trade</button></div>}</section>}
 
     {tab === "journal" && archivedPositions.length > 0 && <details className="rounded-xl border border-border bg-card p-4">
       <summary className="cursor-pointer text-sm font-semibold">Previous paper records</summary>

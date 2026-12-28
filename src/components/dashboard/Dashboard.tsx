@@ -36,6 +36,12 @@ function Card({ className, children }: { className?: string; children: React.Rea
 }
 
 function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }: { active: string; onSelect: (s: string) => void; open: boolean; onClose: () => void; isAdmin: boolean; plan: MembershipPlan; accessReady: boolean }) {
+  useEffect(() => {
+    if (!open || window.matchMedia("(min-width: 1024px)").matches) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [open]);
   const item = ([label, Icon]: [string, LucideIcon]) => (
     <button key={label} onClick={() => { onSelect(label); onClose(); }} aria-current={active === label ? "page" : undefined}
       className={cn("flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
@@ -46,18 +52,18 @@ function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }
   return (
     <>
       {open && <div className="fixed inset-0 z-30 bg-background/70 lg:hidden" onClick={onClose} />}
-      <aside className={cn("fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-sidebar-border bg-sidebar p-3 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
+      <aside className={cn("fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-60 overflow-hidden flex-col border-r border-sidebar-border bg-sidebar p-3 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
         open ? "translate-x-0" : "-translate-x-full")}>
-        <div className="mb-4 flex items-center justify-between px-2 py-2">
+        <div className="mb-4 flex shrink-0 items-center justify-between px-2 py-2">
           <BrandLogo className="sidebar-brand"/>
           <button className="lg:hidden" onClick={onClose} aria-label="Close menu"><X className="size-5" /></button>
         </div>
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto"><button onClick={()=>{window.dispatchEvent(new Event("discipline-public-home"));onClose();}} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent"><ArrowLeftRight className="size-5"/>Home</button>
+        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain touch-pan-y"><button onClick={()=>{window.dispatchEvent(new Event("discipline-public-home"));onClose();}} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent"><ArrowLeftRight className="size-5"/>Home</button>
           {navMain.map(item)}
           <div className="my-2 border-t border-sidebar-border" />
           {navMore.filter(([label]) => label !== "Admin Dashboard" || isAdmin).map(item)}
         </nav>
-        {accessReady && plan !== "Elite" && <button onClick={()=>{onSelect("Membership");onClose();}} className="mt-3 flex items-center gap-3 rounded-lg border border-warning bg-card p-3 text-left hover:bg-surface-alt">
+        {accessReady && plan !== "Elite" && <button onClick={()=>{onSelect("Membership");onClose();}} className="mt-3 flex shrink-0 items-center gap-3 rounded-lg border border-warning bg-card p-3 text-left hover:bg-surface-alt">
           <Crown className="size-6 text-warning" />
           <span className="flex-1"><span className="block text-sm font-semibold text-info">Go Premium</span>
             <span className="text-xs text-muted-foreground">Unlock advanced features</span></span>

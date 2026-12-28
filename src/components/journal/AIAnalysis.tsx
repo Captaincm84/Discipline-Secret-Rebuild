@@ -20,7 +20,7 @@ async function analysisSession() {
 export function AIAnalysisPage({ onUpgrade, onOpenJournal }: { onUpgrade?: () => void; onOpenJournal?: () => void }) {
   const report = useJournalReport();
   const { plan, isAdmin } = useAccess();
-  return <div className="space-y-3">
+  return <div className="mx-auto w-full max-w-4xl space-y-3">
     <div className="flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-3">
       <label className="flex w-full flex-col gap-1.5 text-sm sm:max-w-xs">Journal source <select value={report.source} onChange={event=>{
         if (event.target.value === "mt5" && plan !== "Elite" && !isAdmin) { onUpgrade?.(); return; }
