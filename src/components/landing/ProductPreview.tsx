@@ -2,7 +2,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { BarChart3, Bell, CalendarDays, CandlestickChart, ChevronDown, ChevronLeft, ChevronRight, Crown, LayoutDashboard, LineChart, ListTodo, Newspaper, NotebookPen, User, Wallet, Coins, TrendingDown, Layers, Sigma, Trophy, ArrowLeftRight, BarChart } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
 
-const nav = [[LayoutDashboard,"Dashboard"],[NotebookPen,"Journal"],[LineChart,"Analytics"],[CandlestickChart,"Charts"],[Newspaper,"News"],[ListTodo,"Life Tracker"],[Crown,"Membership"]] as const;
+const nav = [[LayoutDashboard,"Dashboard"],[NotebookPen,"Journal"],[LineChart,"Analytics"],[CandlestickChart,"Charts"],[Newspaper,"News"],[ListTodo,"Daily Tracker"],[Crown,"Membership"]] as const;
 const trades = [
  ["1","Buy","XAUUSD","09:30 AM","09:54 AM","0.10","3651.20","3648.80","3656.00","Tokyo","+24.20","Breakout","Confirmed","Follow plan","Manual Exit"],
  ["2","Sell","XAUUSD","10:15 AM","10:28 AM","0.10","3655.20","3656.45","3650.00","Tokyo","-12.50","Reversal","Confirmed","Wait for setup","Stop Loss Hit"],

@@ -26,7 +26,31 @@ _paper_cache: dict[tuple, tuple[float, object]] = {}
 _paper_symbols_cache: dict[tuple, tuple[float, list[str]]] = {}
 
 
-def read_paper_market(mt5: object, account: object) -> dict:
+def detect_clock_offset(mt5: object) -> int | None:
+    """Use agreement across fresh visible quotes, never a trade's profit or local timezone."""
+    try:
+        now = time.time()
+        votes = {}
+        for symbol in (mt5.symbols_get() or ()):
+            if not getattr(symbol, "visible", False):
+                continue
+            tick = mt5.symbol_info_tick(symbol.name)
+            if tick is None or not getattr(tick, "time", 0):
+                continue
+            delta = float(tick.time) - now
+            offset = int(round(delta / 1800) * 1800)
+            if abs(offset) <= 14 * 3600 and abs(delta - offset) <= 20:
+                votes[offset] = votes.get(offset, 0) + 1
+        if votes:
+            best = max(votes, key=votes.get)
+            if votes[best] >= 3:
+                return best
+    except (AttributeError, TypeError, ValueError, RuntimeError):
+        pass
+    return None
+
+
+def read_paper_market(mt5: object, account: object, clock_offset=0) -> dict:
     """Read-only, bounded OHLC snapshots from the signed-in terminal."""
     result = {}
     try:
@@ -52,12 +76,12 @@ def read_paper_market(mt5: object, account: object) -> dict:
         broker_symbol = candidates[0]
         try:
             tick = mt5.symbol_info_tick(broker_symbol)
-            quote = None if tick is None else {"bid": float(tick.bid), "ask": float(tick.ask), "time": int(tick.time)}
+            quote = None if tick is None else {"bid": float(tick.bid), "ask": float(tick.ask), "time": int(tick.time)-clock_offset}
             if quote and (not all(math.isfinite(v) for v in quote.values()) or quote["bid"] <= 0 or quote["ask"] < quote["bid"]):
                 quote = None
             candles = {}
             for label, constant, seconds in frames:
-                cache_key = (str(account.login), str(account.server), broker_symbol, label)
+                cache_key = (str(account.login), str(account.server), broker_symbol, label, clock_offset)
                 cached = _paper_cache.get(cache_key)
                 if cached and time.monotonic() - cached[0] < min(seconds, 60):
                     bars = cached[1]
@@ -65,7 +89,7 @@ def read_paper_market(mt5: object, account: object) -> dict:
                     rates = mt5.copy_rates_from_pos(broker_symbol, getattr(mt5, constant), 1, 100)
                     bars = []
                     for r in (() if rates is None else rates):
-                        bar = [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]),
+                        bar = [int(r["time"])-clock_offset, float(r["open"]), float(r["high"]), float(r["low"]),
                                float(r["close"]), float(r["tick_volume"])]
                         stamp, opening, high, low, close, volume = bar
                         if all(math.isfinite(v) for v in bar) and stamp > 0 and low > 0 and volume >= 0 and high >= max(opening, close) and low <= min(opening, close):
@@ -207,7 +231,7 @@ def refresh_session(config: dict[str, str], session: dict[str, object]) -> dict[
     return refreshed
 
 
-def read_snapshot(mt5: object, account: object, positions: tuple) -> dict:
+def read_snapshot(mt5: object, account: object, positions: tuple, clock_offset=0) -> dict:
     """Only a bounded, allow-listed read-only snapshot, with no account identifiers."""
     orders = mt5.orders_get()
     current_positions = [{
@@ -227,7 +251,7 @@ def read_snapshot(mt5: object, account: object, positions: tuple) -> dict:
         tick = mt5.symbol_info_tick(symbol)
         if tick is not None:
             quotes.append({"symbol": symbol, "bid": float(tick.bid), "ask": float(tick.ask),
-                           "time": datetime.fromtimestamp(tick.time, timezone.utc).isoformat()})
+                           "time": datetime.fromtimestamp(tick.time-clock_offset, timezone.utc).isoformat()})
     return {"observed_at": datetime.now(timezone.utc).isoformat(), "positions": current_positions,
             "pending_orders": pending, "quotes": quotes}
 
@@ -323,9 +347,12 @@ def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], l
     user = session.get("user")
     if not isinstance(user, dict) or not user.get("id"):
         raise RuntimeError("No signed-in Supabase user was returned.")
+    clock_offset = detect_clock_offset(mt5)
     rows = closed_position_rows(mt5, deals, open_ids, account, orders_by_ticket)
     for row in rows:
         row["user_id"] = user["id"]
+        if clock_offset is not None:
+            row["broker_time_offset_seconds"] = clock_offset
     if dry_run:
         print(f"Dry run: {len(rows)} closed MT5 positions and account balance {account.balance} {account.currency} are ready to sync; nothing was written to Supabase.")
         return session, len(rows)
@@ -344,9 +371,11 @@ def sync_once(mt5: object, config: dict[str, str], session: dict[str, object], l
         "mt5_login": str(account.login), "mt5_server": str(account.server), "currency": str(account.currency),
         "initial_balance": initial_balance, "current_balance": float(account.balance), "equity": float(account.equity),
     }]
+    if clock_offset is not None:
+        account_payload[0]["broker_time_offset_seconds"] = clock_offset
     if include_snapshot:
-        snapshot = read_snapshot(mt5, account, positions)
-        snapshot["paper_market"] = read_paper_market(mt5, account)
+        snapshot = read_snapshot(mt5, account, positions, clock_offset or 0)
+        snapshot["paper_market"] = read_paper_market(mt5, account, clock_offset or 0)
         snapshot["closed_trades_revision"] = hashlib.sha256(
             json.dumps(sorted(rows, key=lambda row: row["external_id"]), sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()

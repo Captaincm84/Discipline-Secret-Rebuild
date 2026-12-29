@@ -1,3 +1,5 @@
+import { tradingDayKey } from "./journal-day";
+import { mt5UtcTime } from "./mt5-time";
 import { useAccountWorkspace } from "./account-workspace";
 import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { JOURNAL_CHANGED_EVENT, isJournalTradeEntered, localDateKey, readJournalStore, sampleClearedForUser, type JournalTrade } from "@/lib/journal-store";
@@ -30,7 +32,7 @@ function writeDetails(details: JournalDetails) {
 }
 export const RESET_TIME_OPTIONS = ["00:00", "02:30", "03:30", "04:30"] as const;
 
-type StoredTrade = { id: string; symbol: string; side: "buy" | "sell" | "long" | "short"; quantity: number | string | null; entry_price: number | string | null; exit_price: number | string | null; stop_loss: number | string | null; take_profit: number | string | null; trading_session: string | null; pnl: number | string | null; opened_at: string | null; closed_at: string | null; reason: string | null; confirmation: string | null; correction: string | null; exit_type: string | null };
+type StoredTrade = { broker_time_offset_seconds?: number; id: string; symbol: string; side: "buy" | "sell" | "long" | "short"; quantity: number | string | null; entry_price: number | string | null; exit_price: number | string | null; stop_loss: number | string | null; take_profit: number | string | null; trading_session: string | null; pnl: number | string | null; opened_at: string | null; closed_at: string | null; reason: string | null; confirmation: string | null; correction: string | null; exit_type: string | null };
 type StoredAccount = { id: string; account_label: string; initial_balance: number | string | null; current_balance: number | string | null; equity: number | string | null; currency: string | null; mt5_login: string | null; mt5_server: string | null; last_sync_at: string | null; trade_revision?: string | null; snapshot_sync?: string | null };
 export type JournalReportEntry = { date: string; trade: JournalTrade; isSample?: boolean; openedAt?: string; closedAt?: string; entryDay?: string; strategy?: string };
 
@@ -42,10 +44,7 @@ export function readJournalResetTime(): string {
 }
 function emitPreferencesChanged() { window.dispatchEvent(new Event(JOURNAL_PREFERENCES_CHANGED)); }
 export function getJournalDayKey(date: Date, resetTime = readJournalResetTime()): string {
-  const [hours, minutes] = resetTime.split(":").map(Number);
-  const shifted = new Date(date);
-  shifted.setMinutes(shifted.getMinutes() - hours * 60 - minutes);
-  return localDateKey(shifted);
+  return tradingDayKey(date, resetTime);
 }
 function numericText(value: number | string | null): string { return value === null || value === "" ? "" : String(value); }
 function stableNumericId(value: string): number { return Math.abs(Array.from(value).reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 7)); }
@@ -66,6 +65,7 @@ export function sessionFromLocalTime(time: string, day: string): string {
   return Number.isFinite(date.getTime()) ? sessionAt(date) : "";
 }
 function toReportEntry(row: StoredTrade, resetTime: string): JournalReportEntry | null {
+  row = {...row,opened_at:mt5UtcTime(row.opened_at,row.broker_time_offset_seconds),closed_at:mt5UtcTime(row.closed_at,row.broker_time_offset_seconds)};
   if (!row.closed_at) return null;
   const closed = new Date(row.closed_at);
   if (!Number.isFinite(closed.getTime())) return null;
@@ -159,7 +159,7 @@ function useJournalReportState() {
           const all: StoredTrade[] = [];
           const pageSize = 1000;
           for (let offset = 0; offset < 50000 && active(); offset += pageSize) {
-            const query = `trades?select=id,symbol,side,quantity,entry_price,exit_price,stop_loss,take_profit,trading_session,pnl,opened_at,closed_at,reason,confirmation,correction,exit_type&user_id=eq.${encodeURIComponent(userId)}&source=eq.mt5_bridge&mt5_account_label=eq.${encodeURIComponent(account.account_label)}&closed_at=not.is.null&order=closed_at.desc,id.asc&limit=${pageSize}`;
+            const query = `trades?select=id,symbol,side,quantity,entry_price,exit_price,stop_loss,take_profit,trading_session,pnl,opened_at,closed_at,broker_time_offset_seconds,reason,confirmation,correction,exit_type&user_id=eq.${encodeURIComponent(userId)}&source=eq.mt5_bridge&mt5_account_label=eq.${encodeURIComponent(account.account_label)}&closed_at=not.is.null&order=closed_at.desc,id.asc&limit=${pageSize}`;
             const page = await supabaseRest<StoredTrade[]>(query, { ...options, headers: { Range: `${offset}-${offset + pageSize - 1}` } });
             all.push(...page);
             if (page.length < pageSize) break;

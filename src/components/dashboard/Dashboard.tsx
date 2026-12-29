@@ -1,7 +1,7 @@
 import { DailyProgress } from "@/components/todo/DailyProgress";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { BrandLogo } from "@/components/BrandLogo";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Pie, PieChart, Cell } from "recharts";
 import {
   LayoutDashboard, NotebookPen, LineChart, CandlestickChart, Newspaper, ListTodo, Users, PlaySquare,
@@ -18,11 +18,12 @@ import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, localDateKey, readTodoTasks,
 import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 import { tradingBehaviour } from "@/lib/trading-behaviour";
 import { LatestNews } from "@/components/news/News";
-import { paperAccountSummary } from "@/lib/paper-account";
+import { usePaperMarks } from "@/lib/paper-marks";
+import { paperAccountSummary, paperAccountCash } from "@/lib/paper-account";
 
 const navMain: [string, LucideIcon][] = [
-  ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Analytics", LineChart], ["AI Analysis", Layers],
-  ["Charts", CandlestickChart], ["Papertrading", CandlestickChart], ["News", Newspaper], ["Life Tracker", ListTodo], ["Mind Reset", Wind],
+  ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Charts", CandlestickChart], ["Analytics", LineChart], ["AI Analysis", Layers],
+  ["News", Newspaper], ["Papertrading", CandlestickChart], ["Daily Tracker", ListTodo], ["Mind Reset", Wind],
 ];
 const navMore: [string, LucideIcon][] = [
   ["Membership", Crown], ["Tutorials", PlaySquare], ["E-Book Store", BookOpen], ["Blog", PenSquare],
@@ -93,7 +94,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertrading" | "AI Analysis" | "News" | "Life Tracker" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
+type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertrading" | "AI Analysis" | "News" | "Daily Tracker" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const [active, setActive] = useState<string>("Dashboard");
@@ -104,6 +105,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
   const workspace = useAccountWorkspace();
   const paperSummary = paperAccountSummary(workspace.data.paperLedgers, localDateKey());
+  const paperMarks = usePaperMarks(workspace.data.paperLedgers);
+  const paperEquity = paperAccountCash(workspace.data.paperLedgers,paperSummary.venue) + paperMarks.positions.filter(p=>p.key.startsWith(paperSummary.venue+":")).reduce((sum,p)=>sum+p.ledger.units*p.mark,0);
   const eventAlertKey="smm:event-alerts:"+(supabaseAuth.readSession()?.user.id||"local");
   const [eventAlertsEnabled,setEventAlertsEnabled]=useState(()=>localStorage.getItem(eventAlertKey)==="enabled");
   const [eventAlertMessage,setEventAlertMessage]=useState("");
@@ -143,6 +146,25 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
       if(g.losses>=3)notices.push({id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-loss"});
     }
   }
+  const noticeStoreKey=eventAlertKey+":notices";
+  const [triggeredNotices,setTriggeredNotices]=useState<Array<{id:string;title:string;sub:string;ago:string;tone:string}>>(()=>{try{const value=JSON.parse(localStorage.getItem(noticeStoreKey)||"[]");return Array.isArray(value)?value.slice(0,30):[];}catch{return [];}});
+  useEffect(()=>{try{localStorage.setItem(noticeStoreKey,JSON.stringify(triggeredNotices));}catch{}},[triggeredNotices,noticeStoreKey]);
+  notices.unshift(...triggeredNotices);
+  const seenNoticeIds=useRef<Set<string>|null>(null);
+  const currentNoticeIds=notices.map(n=>n.id).join("|");
+  useEffect(()=>{
+    const next=new Set(notices.filter(n=>!n.id.startsWith("sample")).map(n=>n.id));
+    if(seenNoticeIds.current && [...next].some(id=>!seenNoticeIds.current!.has(id))) {setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);}
+    seenNoticeIds.current=next;
+  },[currentNoticeIds]);
+  useEffect(()=>{
+    const receive=(event:Event)=>{const detail=(event as CustomEvent<{id:string;title:string;message:string}>).detail;if(!detail?.id)return;
+      setTriggeredNotices(old=>[{id:detail.id,title:detail.title,sub:detail.message,ago:"Now",tone:"text-warning"},...old.filter(n=>n.id!==detail.id)].slice(0,30));
+      setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);
+    };
+    window.addEventListener("discipline-alert",receive);
+    return()=>window.removeEventListener("discipline-alert",receive);
+  },[]);
   const unread=notices.filter(n=>!readNotices.has(n.id)).length;
 
   async function toggleEventAlerts() {
@@ -152,23 +174,15 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
       setEventAlertMessage("High-impact event reminders disabled.");
       return;
     }
-    if (!("Notification" in window)) {
-      setEventAlertMessage("This browser does not support desktop notifications.");
-      return;
-    }
-    let permission=Notification.permission;
-    if (permission==="default") permission=await Notification.requestPermission();
-    if (permission!=="granted") {
-      setEventAlertMessage("Allow notifications in your browser settings to enable reminders.");
-      return;
-    }
+    let permission="unavailable";
+    if("Notification" in window){permission=Notification.permission;if(permission==="default")permission=await Notification.requestPermission();}
     localStorage.setItem(eventAlertKey,"enabled");
     setEventAlertsEnabled(true);
-    setEventAlertMessage("High-impact event reminders enabled.");
+    setEventAlertMessage(permission==="granted"?"High-impact event reminders enabled.":"In-app event reminders enabled. Desktop alerts need browser notification permission.");
   }
 
   useEffect(()=>{
-    if (!eventAlertsEnabled || !("Notification" in window) || Notification.permission!=="granted") return;
+    if (!eventAlertsEnabled) return;
     const checkEvents=()=>{
       const now=Date.now(), soon=15*60000;
       const due=(workspace.data.marketEvents || []).filter(event=>{
@@ -180,8 +194,9 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
       for(const event of due) {
         const key=event.id+":"+event.time;
         if(sent.includes(key))continue;
+        window.dispatchEvent(new CustomEvent("discipline-alert",{detail:{id:"event:"+key,title:"High-impact market event",message:event.title+" · "+new Date(event.time).toLocaleString()}}));
         try {
-          new Notification("High-impact market event",{
+          if("Notification" in window && Notification.permission==="granted")new Notification("High-impact market event",{
             body:event.title+" · "+new Date(event.time).toLocaleString(),
             tag:"smm-event-"+key,
           });
@@ -331,6 +346,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <div className="mt-3 grid grid-cols-2 gap-2">
               <Kpi icon={Coins} label="Today's P&L" value={fmt(paperSummary.todayPnl)} tone={paperSummary.todayPnl < 0 ? "loss" : paperSummary.todayPnl > 0 ? "profit" : undefined}/>
               <Kpi icon={TrendingUp} label="Total P&L" value={fmt(paperSummary.totalPnl)} tone={paperSummary.totalPnl < 0 ? "loss" : paperSummary.totalPnl > 0 ? "profit" : undefined}/>
+              <Kpi icon={ArrowLeftRight} label="Total Trades" value={String(paperSummary.closedTrades)}/>
+              <Kpi icon={Wallet} label="Account equity" value={formatAccountBalance(paperEquity)}/>
             </div>
           </section>
           <section className="space-y-3">
@@ -456,7 +473,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <Card className="dashboard-preview-card">
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-base font-semibold"><CheckCircle2 className="size-5 text-profit" />My Tasks</h2>
-                <button onClick={() => setActive("Life Tracker")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
+                <button onClick={() => setActive("Daily Tracker")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
               </div>
               <div className="mt-3">
                 <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={workspace.data.water?.[plannerDate]?.goal || 8} exercise={workspace.data.exercise?.[plannerDate] || 0}/>

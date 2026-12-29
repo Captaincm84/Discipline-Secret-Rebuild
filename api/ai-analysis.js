@@ -1,3 +1,4 @@
+import { mt5UtcTime } from "../src/lib/mt5-time.ts";
 const safeNumber = value => typeof value === "number" && Number.isFinite(value) ? value : null;
 const safeString = (value, length = 80) => typeof value === "string" ? value.slice(0, length) : null;
 const isAccountId = value => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -83,15 +84,15 @@ export default async function handler(req, res) {
     const account = (await accountResponse.json())[0] || null;
     if (!account?.account_label) return res.status(409).json({ error: "Selected MT5 account is unavailable. Choose an account you own." });
     const tradeResponse = await db("/rest/v1/trades?" + new URLSearchParams({
-      select: "symbol,side,quantity,entry_price,exit_price,stop_loss,take_profit,pnl,opened_at,closed_at,exit_type,trading_session,reason",
+      select: "symbol,side,quantity,entry_price,exit_price,stop_loss,take_profit,pnl,opened_at,closed_at,broker_time_offset_seconds,exit_type,trading_session,reason",
       user_id: "eq." + id, source: "eq.mt5_bridge", mt5_account_label: "eq." + account.account_label, closed_at: "not.is.null", order: "closed_at.desc,id.asc", limit: "200"
     }));
     if (!tradeResponse.ok) return res.status(503).json({ error: "Unable to read your trading history." });
     const rawTrades = await tradeResponse.json();
-    const trades = rawTrades.map(row => ({
+    const trades = rawTrades.map(raw => { const row={...raw,opened_at:mt5UtcTime(raw.opened_at,raw.broker_time_offset_seconds),closed_at:mt5UtcTime(raw.closed_at,raw.broker_time_offset_seconds)}; return ({
       ...Object.fromEntries(["symbol","side","opened_at","closed_at","exit_type","trading_session","reason"].map(key=>[key,safeString(row?.[key])])),
       ...Object.fromEntries(["quantity","entry_price","exit_price","stop_loss","take_profit","pnl"].map(key=>[key,safeNumber(row?.[key])]))
-    }));
+    }); });
     if (!account && !trades.length) return res.status(409).json({ error: "No MT5 data is available. Connect MT5 and wait for synchronization." });
     const quota = await db("/rest/v1/rpc/claim_ai_analysis", { method: "POST", body: "{}" });
     if (!quota.ok) return res.status(503).json({ error: "AI usage limit is unavailable. Apply the latest migration." });
@@ -104,7 +105,7 @@ export default async function handler(req, res) {
       const previous=await db("/rest/v1/rpc/read_analysis_cache",{method:"POST",body:JSON.stringify({p_account:body.accountId})});
       const cached=previous.ok?await previous.json():null;
       if(cached?.result)return res.status(200).json({...cached.result,nextAt:cached.nextAt,cached:true});
-      return res.status(429).json({ error: "AI Analysis is limited to one request every 12 hours.",nextAt:cached?.nextAt||null });
+      return res.status(429).json({ error: "AI Analysis is limited to one request per day (India time).",nextAt:cached?.nextAt||null });
     }
     const context = {
       fetched_at: new Date().toISOString(),
@@ -135,7 +136,7 @@ export default async function handler(req, res) {
     // Store only the member's selected-account report; database rechecks membership and ownership.
     const saved=await db("/rest/v1/rpc/save_analysis_cache",{method:"POST",body:JSON.stringify({p_account:body.accountId,p_result:output})});
     if(!saved.ok)console.warn("AI report cache save failed");
-    return res.status(200).json({...output,nextAt:new Date(Date.now()+12*60*60*1000).toISOString()});
+    return res.status(200).json({...output,nextAt:new Date((Math.floor((Date.now()+19800000)/86400000)+1)*86400000-19800000).toISOString()});
   } catch {
     return res.status(502).json({ error: "Analysis could not be completed. Check the connection and try again later." });
   }

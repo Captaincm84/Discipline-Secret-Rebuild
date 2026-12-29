@@ -19,6 +19,7 @@ export function TaskAlarms() {
         for(const task of next) fired[`${task.id}:${task.date}:${task.time}`]=true;
         localStorage.setItem(firedKey,JSON.stringify(fired));
         setAlerts(old=>[...old,...next]);
+        for(const task of next) window.dispatchEvent(new CustomEvent("discipline-alert",{detail:{id:"task:"+task.id+":"+task.date+":"+task.time,title:"Task reminder",message:task.title+" · "+task.time}}));
         if("Notification" in window&&Notification.permission==="granted") for(const task of next) { try {new Notification("Daily task reminder",{body:task.title,tag:task.id});}catch{} }
       } catch {}
     };

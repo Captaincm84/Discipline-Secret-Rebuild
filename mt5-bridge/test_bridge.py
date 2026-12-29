@@ -7,6 +7,14 @@ import bridge
 
 
 class HistoryWindowTest(unittest.TestCase):
+    def test_clock_offset_requires_multiple_fresh_quotes(self):
+        fake = SimpleNamespace(symbols_get=lambda:[SimpleNamespace(name=s,visible=True) for s in ("A","B","C")],symbol_info_tick=lambda name:SimpleNamespace(time=17201))
+        with patch("bridge.time.time",return_value=10000):
+            self.assertEqual(bridge.detect_clock_offset(fake),7200)
+        fake.symbols_get=lambda:[SimpleNamespace(name="A",visible=True)]
+        with patch("bridge.time.time",return_value=10000):
+            self.assertIsNone(bridge.detect_clock_offset(fake))
+
     def test_final_deal_levels_take_precedence_over_opening_order(self):
         mt5 = SimpleNamespace(DEAL_ENTRY_IN=0, DEAL_ENTRY_OUT=1, DEAL_ENTRY_OUT_BY=3,
                               DEAL_ENTRY_INOUT=2, DEAL_TYPE_BUY=0, DEAL_TYPE_SELL=1,

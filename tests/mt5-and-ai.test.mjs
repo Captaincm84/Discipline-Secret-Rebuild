@@ -162,7 +162,7 @@ test("AI rejects foreign account IDs and invalid model config before sending dat
   }
 });
 
-test("12-hour cooldown returns saved selected-account analysis without OpenRouter", async () => {
+test("Daily limit returns saved selected-account analysis without OpenRouter", async () => {
  const original=globalThis.fetch;
  Object.assign(process.env,{SUPABASE_URL:"https://example.invalid",SUPABASE_ANON_KEY:"anon-test",OPENROUTER_API_KEY:"test-secret",OPENROUTER_MODEL:"test/model"});
  const accountId="12345678-1234-1234-1234-123456789abc";

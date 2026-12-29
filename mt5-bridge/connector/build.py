@@ -6,6 +6,9 @@ import os
 import subprocess
 import sys
 import zipfile
+import shutil
+import hashlib
+from datetime import datetime
 from pathlib import Path
 
 import MetaTrader5
@@ -13,7 +16,7 @@ import numpy
 
 BRIDGE = Path(__file__).resolve().parent.parent
 SOURCE = BRIDGE / "connector"
-RELEASE = Path(os.environ.get("CONNECTOR_OUTPUT_DIR", str(BRIDGE / "releases"))).resolve()
+RELEASE = Path(os.environ.get("CONNECTOR_OUTPUT_DIR", str(BRIDGE / "releases" / "Archive" / "BuildArtifacts"))).resolve()
 RELEASE.mkdir(parents=True, exist_ok=True)
 PYTHON = Path(sys.base_prefix)
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
@@ -83,7 +86,14 @@ def main():
     with zipfile.ZipFile(payload) as z:
         assert z.testzip() is None
         assert "runtime/python.exe" in z.namelist()
-    print("Built:", setup, setup.stat().st_size)
+    published = BRIDGE / "releases" / "MT5_Connector_Setup.exe"
+    if published.exists():
+        backup = BRIDGE / "releases" / "Archive" / ("Installer_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S"))
+        backup.mkdir(parents=True, exist_ok=False)
+        shutil.copy2(published, backup / published.name)
+    shutil.copy2(setup, published)
+    assert hashlib.sha256(setup.read_bytes()).digest() == hashlib.sha256(published.read_bytes()).digest()
+    print("Built:", published, published.stat().st_size)
 
 
 if __name__ == "__main__":
