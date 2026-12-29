@@ -1,3 +1,5 @@
+import {useEventReminderPreference} from "@/lib/notification-preferences";
+import {recentTradingNotices,isTradingNotice,noticeTime,tasksDueNow} from "@/lib/notification-feed";
 import {useTrackerAccess} from "@/lib/tracker-access";
 import {noticeAccountScope,readAccountNotices,type AccountNotice} from "@/lib/account-notices";
 import {useDemo,DemoBoundary,demoDate} from "@/lib/demo";
@@ -18,7 +20,7 @@ import { ranges, type Range, type Priority } from "./data";
 import { useAccess, type MembershipPlan } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
 import { isSupabaseConfigured, supabaseAuth } from "@/lib/supabase";
-import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, localDateKey, readTodoTasks, sampleClearedForUser, readJournalStore, isJournalTradeEntered } from "@/lib/journal-store";
+import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, localDateKey } from "@/lib/journal-store";
 import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 import { tradingBehaviour } from "@/lib/trading-behaviour";
 import { LatestNews } from "@/components/news/News";
@@ -117,11 +119,9 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const paperSummary = paperAccountSummary(workspace.data.paperLedgers, demo?demoDate():localDateKey());
   const paperMarks = usePaperMarks(workspace.data.paperLedgers);
   const paperEquity = paperAccountCash(workspace.data.paperLedgers,paperSummary.venue) + paperMarks.positions.filter(p=>p.key.startsWith(paperSummary.venue+":")).reduce((sum,p)=>sum+p.ledger.units*p.mark,0);
-  const eventAlertKey="smm:account-event-alerts:v2:"+encodeURIComponent(notificationScope);
-  const [alertSettings,setAlertSettings]=useState<Record<string,boolean>>({});
-  const eventAlertsEnabled=alertSettings[eventAlertKey]??(localStorage.getItem(eventAlertKey)==="enabled");
-  const setEventAlertsEnabled=(enabled:boolean)=>setAlertSettings(old=>({...old,[eventAlertKey]:enabled}));
-  const [eventAlertMessage,setEventAlertMessage]=useState("");
+  const {key:eventAlertKey,enabled:eventAlertsEnabled}=useEventReminderPreference(notificationScope);
+  const [noticeNow,setNoticeNow]=useState(Date.now());
+  useEffect(()=>{const tick=()=>setNoticeNow(Date.now());const timer=window.setInterval(tick,15000);window.addEventListener("focus",tick);return()=>{window.clearInterval(timer);window.removeEventListener("focus",tick);};},[]);
   const tasks = (workspace.data.tasks || []) as HomeTask[];
   const [journalVersion, setJournalVersion] = useState(0);
   const [lockedPage, setLockedPage] = useState<DashboardPage | null>(null);
@@ -144,27 +144,27 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   useEffect(() => { if (active === "Admin Dashboard" && !isAdmin) setActive("Dashboard"); }, [active, isAdmin]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
-  const sampleDays=Object.entries(readJournalStore().days).filter(([,d])=>d.isSample);
-  const samplePending=!demo&&journalReport.source==="manual"&&!sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local");
-  const notices:AccountNotice[]=[];
-  if(samplePending)notices.push({scope:notificationScope,id:"sample:"+notificationScope,title:"Sample journal",sub:"Example trades appear in analytics until you clear sample data.",ago:"Sample",tone:"text-warning"});
   const noticeBehaviour=tradingBehaviour((noticeAccountReady?journalReport.entries:[]).filter(entry=>!entry.isSample),journalReport.source);
-  const sampleBehaviour=samplePending?tradingBehaviour(sampleDays.flatMap(([date,d])=>d.rows.filter(isJournalTradeEntered).map(trade=>({date,trade}))),"manual"):{sessions:[],quick:new Set<number>()};
-  for(const [scope,groups] of [["account",noticeBehaviour.sessions],["sample",sampleBehaviour.sessions]] as const){
-    for(const g of groups){
-      const base=scope+":"+notificationScope+":"+g.day+":"+g.session;
-      notices.push({scope:notificationScope,id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at 3)${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-warning"});
-      if(g.losses>=3)notices.push({scope:notificationScope,id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-loss"});
-    }
+  const candidates:AccountNotice[]=[];
+  const entryTime=(entry:typeof journalReport.entries[number])=>{const raw=Date.parse(entry.closedAt||entry.openedAt||"");return Number.isFinite(raw)?raw:noticeTime(entry.date,entry.trade.exitTime||entry.trade.time);};
+  if(!demo&&noticeAccountReady){
+   for(const g of noticeBehaviour.sessions){
+    const base="account:"+notificationScope+":"+g.day+":"+g.session;
+    const at=Math.max(...journalReport.entries.filter(e=>g.ids.includes(e.trade.id)).map(entryTime));
+    candidates.push({scope:notificationScope,id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at 3)`,ago:g.day,tone:"text-warning",at});
+    if(g.losses>=3)candidates.push({scope:notificationScope,id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss`,ago:g.day,tone:"text-loss",at});
+   }
+   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id)))candidates.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Review the quantity on this losing trade against your planned limit.`,ago:entry.date,tone:"text-loss",at:entryTime(entry)});
   }
-  if(!demo&&noticeAccountReady)for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id))){notices.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Review the quantity on this losing trade against your planned limit.`,ago:entry.date,tone:"text-loss"});}
   const noticeStoreKey="smm:account-notices:v2:"+encodeURIComponent(notificationScope);
   const [noticeCache,setNoticeCache]=useState<Record<string,AccountNotice[]>>({});
   const loadNotices=()=>{try{return readAccountNotices(localStorage.getItem(noticeStoreKey),notificationScope);}catch{return [];}};
   const triggeredNotices=noticeCache[notificationScope]??loadNotices();
   useEffect(()=>{const current=noticeCache[notificationScope];if(!current||demo)return;try{localStorage.setItem(noticeStoreKey,JSON.stringify(current));}catch{}},[noticeCache,noticeStoreKey,notificationScope,demo]);
-  useEffect(()=>{setNotifOpen(false);setEventAlertMessage("");},[notificationScope]);
-  if(!demo)notices.unshift(...triggeredNotices);
+  useEffect(()=>{setNotifOpen(false);},[notificationScope]);
+  const tradingNotices=recentTradingNotices([...candidates,...(!demo?triggeredNotices:[])],notificationScope);
+  const taskNotices:AccountNotice[]=demo||!tracker.allowed?[]:tasksDueNow(tasks,noticeNow).map(task=>({scope:notificationScope,id:"task:"+task.id+":"+task.date+":"+task.time,title:"Task reminder",sub:task.title+" · "+task.time,ago:"Now",tone:"text-info",at:noticeTime(task.date,task.time)}));
+  const notices=[...taskNotices,...tradingNotices];
   const seenNoticeIds=useRef<Set<string>|null>(null);
   const seenNoticeScope=useRef("");
   const currentNoticeIds=notices.map(n=>n.id).join("|");
@@ -179,10 +179,12 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   },[currentNoticeIds,demo,journalReport.loading,journalReport.source,journalReport.mt5Account?.id,notificationScope,noticeAccountReady]);
   useEffect(()=>{
     const receive=(event:Event)=>{const detail=(event as CustomEvent<{id:string;title:string;message:string;scope?:string;accountId?:string}>).detail;if(!detail?.id||demo)return;
+      if(detail.title==="Task reminder"){setNoticeNow(Date.now());return;}
+      if(!isTradingNotice(detail.title))return;
       if(detail.scope&&detail.scope!==notificationScope || detail.accountId&&detail.accountId!==activeNoticeAccount)return;
       if(isPriorityTradeAlert(detail.title)&&!detail.scope&&!detail.accountId)return;
       const id=notificationScope+":"+detail.id;
-      setNoticeCache(cache=>({...cache,[notificationScope]:[{scope:notificationScope,id,title:detail.title,sub:detail.message,ago:"Now",tone:"text-warning"},...(cache[notificationScope]??loadNotices()).filter(n=>n.id!==id)].slice(0,30)}));
+      setNoticeCache(cache=>({...cache,[notificationScope]:[{scope:notificationScope,id,title:detail.title,sub:detail.message,ago:new Date().toLocaleString(),tone:"text-warning",at:Date.now()},...(cache[notificationScope]??loadNotices()).filter(n=>n.id!==id)].slice(0,30)}));
       // The notice-ID effect handles derived warnings; incoming priority events alert here.
       if(isPriorityTradeAlert(detail.title)){setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);playTradeAlertSound();}
     };
@@ -190,19 +192,6 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     return()=>window.removeEventListener("discipline-alert",receive);
   },[demo,notificationScope,activeNoticeAccount,noticeStoreKey]);
   const unread=notices.filter(n=>!readNotices.has(n.id)).length;
-
-  async function toggleEventAlerts() {
-    if(demo)return;
-    if (eventAlertsEnabled) {
-      localStorage.removeItem(eventAlertKey);
-      setEventAlertsEnabled(false);
-      setEventAlertMessage("High-impact event reminders disabled.");
-      return;
-    }
-    localStorage.setItem(eventAlertKey,"enabled");
-    setEventAlertsEnabled(true);
-    setEventAlertMessage("Event reminders will appear in your notification list.");
-  }
 
   useEffect(()=>{
     if (!eventAlertsEnabled || demo) return;
@@ -217,7 +206,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
       for(const event of due) {
         const key=event.id+":"+event.time;
         if(sent.includes(key))continue;
-        window.dispatchEvent(new CustomEvent("discipline-alert",{detail:{id:"event:"+key,title:"High-impact market event",message:event.title+" · "+new Date(event.time).toLocaleString()}}));
+        window.dispatchEvent(new CustomEvent("discipline-alert",{detail:{id:"event:"+key,title:"High-impact market event",message:event.title+" · "+new Date(event.time).toLocaleString(),scope:notificationScope}}));
         try {
           sent.push(key);
         } catch {}
@@ -227,7 +216,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     checkEvents();
     const timer=window.setInterval(checkEvents,30000);
     return ()=>window.clearInterval(timer);
-  },[eventAlertsEnabled,eventAlertKey,workspace.data.marketEvents,demo]);
+  },[eventAlertsEnabled,eventAlertKey,workspace.data.marketEvents,demo,notificationScope]);
 
 
   useEffect(() => {
@@ -319,7 +308,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
         <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
           <div className="header-leading flex items-center gap-2">
             <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>
-            <label className="header-demo-toggle flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button>Demo</label>
+            <label className="header-demo-toggle flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button><span className={demo?"demo-title-active text-info":undefined}>Demo</span></label>
             {isPreview && !demo && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
             {showAccountSelector&&<div className="desktop-account-selector hidden min-w-0 text-xs sm:block">{accountSelector}</div>}
           </div>
@@ -339,9 +328,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                   </div>
                   <div className="border-b border-border px-3 py-2">
                     <p className="mb-2 text-xs font-medium text-info">{demo?"Demo sample":journalReport.source==="manual"?"Manual journal":journalReport.mt5Account?`${journalReport.mt5Account.mt5_login} · ${journalReport.mt5Account.mt5_server}`:"Selected broker account"}</p>
-                    <p className="text-xs text-muted-foreground">Reminder for saved high-impact events, 15 minutes before. Works while this site is open.</p>
-                    <button disabled={demo} className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50" onClick={()=>void toggleEventAlerts()}>{eventAlertsEnabled?"Turn off event reminders":"Enable event reminders"}</button>
-                    {eventAlertMessage && <p role="status" className="mt-2 text-xs text-muted-foreground">{eventAlertMessage}</p>}
+
                   </div>
                   {!notices.length&&<p className="p-3 text-xs text-muted-foreground">No notifications for this account.</p>}{notices.map(n => (
                     <div key={n.id} className="flex gap-2 border-b border-border px-3 py-2 last:border-0">
@@ -509,7 +496,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               <div className="mt-3">
                 <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={workspace.data.water?.[plannerDate]?.goal || 8} exercise={workspace.data.exercise?.[plannerDate] || 0}/>
               </div>
-              <p className="mt-3 text-xs text-muted-foreground">{!demo&&!tracker.access?.paid&&<button onClick={()=>setActive("Daily Tracker")} className="mb-2 block text-info">{tracker.access?.startedAt&&!tracker.allowed?"5-day free trial ended · View tracker":"Daily Tracker · 5-day free trial"}</button>}{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
+              <p className="mt-3 text-xs text-muted-foreground">{!demo&&plan==="Free"&&!tracker.access?.paid&&<button onClick={()=>setActive("Daily Tracker")} className="mb-2 block text-info">{tracker.access?.startedAt&&!tracker.allowed?"5-day free trial ended · View tracker":"Daily Tracker · 5-day free trial"}</button>}{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
               <ul className="mt-2">
                 {shownTasks.slice(0, 3).map((t) => (
                   <li key={t.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 hover:bg-surface-alt/40">

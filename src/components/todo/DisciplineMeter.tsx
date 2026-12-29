@@ -1,3 +1,4 @@
+import {isActiveTrackerHabit} from "@/lib/tracker-habits";
 import { CircleAlert } from "lucide-react";
 import {useDemo} from "@/lib/demo";
 import { useAccountWorkspace } from "@/lib/account-workspace";
@@ -8,8 +9,8 @@ export function DisciplineMeter({date}:{date:string}) {
  const {demo}=useDemo();
  const {data}=useAccountWorkspace(), report=useJournalReport();
  const tasks=(data.tasks||[]) as Array<{date:string;done:boolean}>;
- const habits=(data.habits||[]) as Array<{date:string;type:string}>;
- const dayTasks=tasks.filter(t=>t.date===date), dayHabits=habits.filter(h=>h.date===date);
+ const habits=(data.habits||[]) as Array<{date:string;type:string;title:string}>;
+ const dayTasks=tasks.filter(t=>t.date===date), dayHabits=habits.filter(h=>h.date===date&&isActiveTrackerHabit(h.title));
  const entries=report.entries.filter(e=>(demo||!e.isSample)&&e.date===date);
  const behaviour=tradingBehaviour(entries,report.source);
  const flags=new Set([...behaviour.quick,...behaviour.lossCooldown,...behaviour.overtrading,...behaviour.qtyExceed]);
@@ -27,6 +28,8 @@ export function DisciplineMeter({date}:{date:string}) {
    <circle cx="100" cy="91" r="6" fill="#f15b6c"/>
    <text x="100" y="111" textAnchor="middle" fill="currentColor" fontSize="10">{status.score}% · Daily progress</text>
   </svg>
+  <details className="group relative mt-1 text-center text-[10px] text-muted-foreground"><summary className="cursor-pointer text-info">How this score works</summary><div className="absolute left-1/2 top-full z-30 mt-2 w-64 -translate-x-1/2 space-y-2 rounded-lg border border-border bg-card p-3 text-left text-xs shadow-xl"><p>Tasks, water, exercise, good/bad habits, journal warnings and rules/mistakes contribute to the score.</p><p>100% needs every applicable part complete, no bad habits or journal warnings, and positive overall journal P&amp;L.</p><p>If both overall and daily P&amp;L are zero or below, the meter is capped at 49%. A positive day with no overall profit is capped at 69% (Balanced). Overtrading or quantity warnings may lower it further. Currently, each losing trade also creates a quantity-review hint. Daily Progress shows tasks, water and exercise separately.</p></div></details>
+
   {missing.length>0&&<div className="group relative flex justify-center"><button type="button" aria-label="Incomplete journal columns" aria-describedby="track-meter-warning" className="rounded-full p-1 text-loss focus-visible:outline-2 focus-visible:outline-loss"><CircleAlert className="size-5 animate-pulse"/></button><div id="track-meter-warning" role="tooltip" className="pointer-events-none absolute top-full z-30 hidden w-64 rounded-lg border border-loss/40 bg-card p-3 text-center text-xs shadow-lg group-hover:block group-focus-within:block"><strong className="text-loss">Complete your journal and tracker</strong><p className="mt-1">{warning}. Fill these columns and your daily habits to make the Track Meter more useful.</p></div></div>}
 
  </div>;

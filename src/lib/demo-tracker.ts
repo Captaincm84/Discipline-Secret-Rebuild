@@ -10,7 +10,7 @@ export function createDemoTracker(dates:string[]) {
   exercise:Object.fromEntries(dates.map(date=>[date,3])),
   exerciseActivities:Object.fromEntries(dates.map(date=>[date,["Walking","Cycling","Strength"]])),
   habits:dates.flatMap(date=>[
-   ...["Followed Rules","No Quick Trades","Quantity Control","Learning"].map((title,i)=>({id:"demo-habit-"+date+"-"+i,date,title,type:"Good"})),
+   ...["Reading","No Quick Trades","Quantity Control","Learning"].map((title,i)=>({id:"demo-habit-"+date+"-"+i,date,title,type:"Good"})),
    {id:"demo-habit-screen-"+date,date,title:"Excessive Screen Time",type:"Bad"},
   ]),
  };

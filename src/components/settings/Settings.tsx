@@ -1,6 +1,7 @@
+import {NotificationSettings} from "./NotificationSettings";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { BriefcaseBusiness, Check, ChevronRight, CircleHelp, Globe2, Link2, Mail, Save, Settings2, ShieldCheck, UserRound, WalletCards } from "lucide-react";
+import { Bell, BriefcaseBusiness, Check, ChevronRight, CircleHelp, Globe2, Link2, Mail, Save, Settings2, ShieldCheck, UserRound, WalletCards } from "lucide-react";
 import { useAccess } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "@/lib/supabase";
@@ -15,7 +16,7 @@ const timezoneOptions = [
   ["Europe/London", "United Kingdom · Europe/London"], ["America/New_York", "Eastern Time · America/New_York"],
   ["America/Los_Angeles", "Pacific Time · America/Los_Angeles"], ["Australia/Sydney", "Australian Eastern Time · Australia/Sydney"],
 ] as const;
-type Tab = "Profile" | "Trading & Journal" | "Integrations";
+type Tab = "Profile" | "Trading & Journal" | "Integrations" | "Notifications";
 type Values = {
   displayName: string; contactEmail: string; mobile: string; timezone: string; deliveryEmail: string;
   experience: string; markets: string[]; instruments: string[]; style: string; goal: string; challenges: string[];
@@ -36,7 +37,7 @@ function readValues(): Values {
   } catch { return defaults; }
 }
 const tabItems: { label: Tab; icon: typeof UserRound }[] = [
-  { label: "Profile", icon: UserRound }, { label: "Trading & Journal", icon: BriefcaseBusiness }, { label: "Integrations", icon: Link2 },
+  { label: "Profile", icon: UserRound }, { label: "Trading & Journal", icon: BriefcaseBusiness }, { label: "Integrations", icon: Link2 }, { label: "Notifications", icon: Bell },
 ];
 const selectClass = "w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary";
 const textClass = `${selectClass} placeholder:text-muted-foreground/70`;
@@ -173,6 +174,8 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
       </Card>
       {saveBar}
     </form>}
+
+    {activeTab === "Notifications" && <NotificationSettings/>}
 
     {activeTab === "Integrations" && <Card title="Broker Connections" icon={Link2} className="overflow-hidden">
       <div className="col-span-full !grid-cols-1 !gap-0 !p-0"><p className="border-b border-border px-4 py-3 text-xs text-muted-foreground">Read-only trade import. MT5 syncs via the installed connector. Other brokers support closed-trade CSV imports; live API connections are not configured.</p>{["MetaTrader 5","Zerodha","Delta Exchange","Angel One"].map(provider => <div key={provider} className="broker-row"><span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-alt"><ShieldCheck className="size-4 text-muted-foreground"/></span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{provider}</p><p className="text-xs text-muted-foreground">Fetch closed trades. No order placement.</p></div><div className="broker-actions">{provider === "MetaTrader 5" ? <button type="button" onClick={()=>{report.setSource("mt5");onNavigate?.("Journal");}} className="rounded-md border border-primary/50 bg-primary/15 px-3 py-2 text-xs font-medium text-primary">MT5 From local</button> : <label className="cursor-pointer rounded-md border border-primary/50 bg-primary/15 px-3 py-2 text-xs font-medium text-primary">Upload CSV<input type="file" accept=".csv,text/csv" aria-label={`Upload CSV for ${provider}`} className="sr-only" onChange={event=>{void loadCsv(event.target.files?.[0],provider);event.target.value="";}}/></label>}<button type="button" disabled className="rounded-md border border-border px-3 py-2 text-xs opacity-45" title={provider === "MetaTrader 5" ? "Use the installed MT5 connector" : "Live API connection not configured"}>Connect</button></div></div>)}
