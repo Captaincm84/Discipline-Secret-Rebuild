@@ -1,3 +1,4 @@
+import {useDemo,demoJournal,demoDate} from "@/lib/demo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, CircleHelp, Crown, Plus, Trash2, X } from "lucide-react";
 import { supabaseAuth } from "@/lib/supabase";
@@ -10,14 +11,11 @@ import { journalSampleDay as sampleDay, journalSampleTrades as seed } from "@/li
 import { JOURNAL_OPEN_DATE_KEY } from "@/lib/journal-navigation";
 
 const STORAGE_KEY = JOURNAL_STORAGE_KEY;
-const REASON_OPTIONS = ["", "Choch + FVG", "Overbought / Oversold", "LQ Sweep", "Double Candle / 2 Brk", "Harmi Brk", "Pullback", "FIB", "S/R / OB / Level", "EMA B/B"];
+const REASON_OPTIONS = ["", "Choch + FVG", "Overbought / Oversold", "LQ Sweep", "Candlestick", "Pullback", "FIB", "S/R / OB / Level", "EMA B/B"];
 const FILTERS = ["All trades", "Wins Only", "Losses Only", "Buy Only", "Sell Only", "Overtrading", "Quick Trading", "Qty Exceed", "Target Hit", "Stop Loss Hit", "Manual Exit"] as const;
 type JournalFilter = typeof FILTERS[number];
 const TEMPLATE_DATE = "2026-11-27";
-const mistakes = ["Overtrading", "Revenge", "Early Entries", "Qty Exceeds", "Range Trading", "Loss Recovery", "Sitting in Hope", "Cheap Trade", "Daily P/L", "Off Computer"];
-const rules = ["Gap in Trades", "Min Trades", "Focus One", "No Inbetween", "Session-Based", "Qty Control", "No Range", "No Revenge", "Quality Trades", "Stop Somewhere"];
-
-const CORRECTION_OPTIONS = ["", "Poor Entry", "Range Entry", "SL Illogical", "Trailing Stop", "FOMO", "Unnecessary", "No Confirmation", "Greed", "QTY Exceed"];
+const CORRECTION_OPTIONS = ["", "Poor Entry", "Range Entry", "SL Illogical", "SL Shifted", "Trailing Stop", "FOMO", "Unnecessary", "No Confirmation", "Greed", "QTY Exceed"];
 const correctionAliases: Record<string, string> = {
   "Top Entry": "Poor Entry", "Inbetween Entry": "Poor Entry", "Early Entry": "Poor Entry",
   "In candle Range": "Range Entry", "Short Stoploss": "SL Illogical",
@@ -40,11 +38,13 @@ function readStore(): JournalStore {
 }
 
 function Select({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: string[]; label: string }) {
-  return <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="w-full min-w-24 rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary">{value && !options.includes(value) && <option value={value} disabled>{value} (previous)</option>}{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>;
+  const {demo}=useDemo();
+  return <select disabled={demo} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="w-full min-w-24 rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary">{value && !options.includes(value) && <option value={value} disabled>{value} (previous)</option>}{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>;
 }
 
 function EditableCell({ label, value, onChange, numeric = false, center = false }: { label: string; value: string; onChange: (v: string) => void; numeric?: boolean; center?: boolean }) {
-  return <input aria-label={label} inputMode={numeric ? "decimal" : "text"} value={value} onChange={(e) => onChange(e.target.value)} className={cn("w-full min-w-20 rounded border border-transparent bg-transparent px-2 py-1.5 text-xs outline-none focus:border-input focus:bg-background",center && "text-center tabular-nums")} />;
+  const {demo}=useDemo();
+  return <input disabled={demo} aria-label={label} inputMode={numeric ? "decimal" : "text"} value={value} onChange={(e) => onChange(e.target.value)} className={cn("w-full min-w-20 rounded border border-transparent bg-transparent px-2 py-1.5 text-xs outline-none focus:border-input focus:bg-background",center && "text-center tabular-nums")} />;
 }
 
 function ImportedLevel({ value, exitPrice, hit, name }: { value: string; exitPrice?: string; hit: boolean; name: string }) {
@@ -56,8 +56,12 @@ function ImportedLevel({ value, exitPrice, hit, name }: { value: string; exitPri
 const blankTrade = (id: number): Trade => ({ id, side: "Buy", symbol: "", time: "", qty: "", entry: "", exitPrice:"", sl: "", tp: "", session: "", profit: 0, reason: "", confirmation: "", correction: "", exit: "" });
 
 export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Settings") => void }) {
-  const [store, setStore] = useState<JournalStore>(readStore);
+  const {demo}=useDemo();
+  const [actualStore, setStore] = useState<JournalStore>(readStore);
+  const sampleStore=useMemo(demoJournal,[]);
+  const store=demo?sampleStore:actualStore;
   const report = useJournalReport();
+  useEffect(()=>{if(demo)setDate(demoDate());},[demo]);
   const [date, setDate] = useState(() => {
     try { const requested = sessionStorage.getItem(JOURNAL_OPEN_DATE_KEY); if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested)) return requested; } catch {}
     return report.source==="manual" ? Object.keys(store.days).find(k=>store.days[k].isSample)||getJournalDayKey(new Date(), report.resetTime) : getJournalDayKey(new Date(), report.resetTime);
@@ -124,7 +128,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
   const openBalance = () => { setBalanceDraft(report.initialBalance === null ? "" : String(report.initialBalance)); setBalancePrompt(true); };
   const saveBalance = () => { if (!balanceDraft.trim() || !Number.isFinite(Number(balanceDraft)) || Number(balanceDraft) < 0) return; report.saveInitialBalance(balanceDraft); setBalancePrompt(false); };
 
-  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); window.dispatchEvent(new Event(JOURNAL_CHANGED_EVENT)); } catch { /* Keep the current session usable when storage is unavailable. */ } }, [store]);
+  useEffect(() => { if(demo)return; try { localStorage.setItem(STORAGE_KEY, JSON.stringify(actualStore)); window.dispatchEvent(new Event(JOURNAL_CHANGED_EVENT)); } catch { /* Keep the current session usable when storage is unavailable. */ } }, [actualStore,demo]);
 
   useEffect(() => {
     if (report.source !== "manual") return;
@@ -132,12 +136,8 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
     updateDay((current) => ({ ...current, rows: [...current.rows, ...Array.from({ length: 5 - current.rows.length }, (_, index) => blankTrade(Date.now() + index))] }));
   }, [date, rows.length, report.source]);
 
-  const updateDay = (change: (current: JournalDay) => JournalDay) => setStore((current) => ({ ...current, days: { ...current.days, [date]: change(current.days[date] ?? emptyDay()) } }));
+  const updateDay = (change: (current: JournalDay) => JournalDay) => !demo && setStore((current) => ({ ...current, days: { ...current.days, [date]: change(current.days[date] ?? emptyDay()) } }));
   const updateRow = (id: number, key: keyof Trade, value: string) => updateDay((current) => ({ ...current, rows: current.rows.map((row) => row.id === id ? { ...row, [key]: key === "profit" ? (value === "" ? 0 : Number(value)) : value } : row) }));
-  const toggle = (key: "selectedMistakes" | "selectedRules", value: string) => updateDay((current) => {
-    const list = current[key];
-    return { ...current, [key]: list.includes(value) ? list.filter((item) => item !== value) : [...list, value] };
-  });
   const changeDate = (step: number) => {
     const next = new Date(`${date}T12:00:00`); next.setDate(next.getDate() + step);
     const y = next.getFullYear(), m = String(next.getMonth() + 1).padStart(2, "0"), d = String(next.getDate()).padStart(2, "0");
@@ -163,7 +163,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
     }
     return { days, samplesCleared: true };
   });
-  const clearAll = () => { dismissSampleForUser(supabaseAuth.readSession()?.user.id||"local"); clearSample(); setClearAllOpen(false); if(day.isSample)setDate(getJournalDayKey(new Date(),report.resetTime)); };
+  const clearAll = () => { if(demo)return; dismissSampleForUser(supabaseAuth.readSession()?.user.id||"local"); clearSample(); setClearAllOpen(false); if(day.isSample)setDate(getJournalDayKey(new Date(),report.resetTime)); };
   const addRow = () => updateDay((current) => ({ ...current, rows: [...current.rows, { id: Date.now(), side: "Buy", symbol: "", time: "", qty: "", entry: "", exitPrice:"", sl: "", tp: "", session: "", profit: 0, reason: "", confirmation: "", correction: "", exit: "" }] }));
   const formatMoney = (value: number) => value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const formatBalance = (value: number | null) => value === null ? "—" : `${report.source === "mt5" && report.currency ? report.currency + " " : ""}${formatMoney(value)}`;
@@ -197,7 +197,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
     {report.source === "mt5" && <p className="text-xs text-muted-foreground">Times use your local clock. Reset day changes the trading date. Fill in an SL/TP column means the original level was unavailable.</p>}
     {report.source === "mt5" && report.mt5Account && <p className="text-xs text-muted-foreground">Last sync: {report.accountSyncedAt ? new Date(report.accountSyncedAt).toLocaleString() : "Not synced"}</p>}
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-8">
-      <button type="button" onClick={openBalance} className="rounded-lg border border-border bg-card px-3 py-2 text-left hover:bg-surface-alt"><span className="block text-xs text-muted-foreground">{`Initial Balance (${balanceCurrency})`}</span><span className="mt-1 block text-sm tabular-nums">{shownInitial?.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) ?? "Set balance"}</span></button>
+      <button type="button" disabled={demo} onClick={openBalance} className="rounded-lg border border-border bg-card px-3 py-2 text-left hover:bg-surface-alt"><span className="block text-xs text-muted-foreground">{`Initial Balance (${balanceCurrency})`}</span><span className="mt-1 block text-sm tabular-nums">{shownInitial?.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) ?? "Set balance"}</span></button>
       {[
         { label: `Current Balance (${balanceCurrency})`, value: balance?.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) ?? "—" },
         { label: "Today's P&L", value: formatMoney(todayTotal), tone: todayTotal > 0 ? "text-profit" : todayTotal < 0 ? "text-loss" : "text-info" },
@@ -209,14 +209,8 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
       ].map(({ label, value, tone = "" }) => <div key={label} className="min-w-0 rounded-lg border border-border bg-card px-3 py-2"><p className="text-xs text-muted-foreground">{label}</p><p className={cn("mt-1 truncate text-base tabular-nums", !label.startsWith("Current Balance") && "font-semibold", tone)}>{value}</p></div>)}
     </div>
 
-    {report.source === "manual" && <details className="rounded-lg border border-border bg-card p-3 text-xs"><summary className="cursor-pointer font-semibold">Daily review · strategy, mistakes and followed rules</summary><div className="mt-3 grid gap-2 [&_input]:text-xs [&_span]:text-xs">
-      <label className="grid grid-cols-[150px_1fr] items-center gap-2 rounded-lg border border-profit/50 bg-profit/5 p-2.5 max-sm:grid-cols-1"><span className="text-sm font-semibold">Strategy</span><input value={day.strategy} onChange={(e) => updateDay((current) => ({ ...current, strategy: e.target.value }))} placeholder="Enter strategy..." className="min-w-0 rounded-md border border-profit/40 bg-background/60 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-profit" /></label>
-      <div className="grid grid-cols-[150px_1fr] gap-2 rounded-lg border border-loss/30 bg-loss/5 p-2.5 max-sm:grid-cols-1"><span className="pt-1 text-sm font-semibold">Today's Mistakes</span><div className="flex flex-wrap gap-1.5">{mistakes.map((item) => <button key={item} onClick={() => toggle("selectedMistakes", item)} className={cn("rounded-full border px-3 py-1 text-xs transition", day.selectedMistakes.includes(item) ? "border-loss bg-loss/20 text-white" : "border-border bg-card hover:border-loss/60")}>{item}</button>)}</div></div>
-      <div className="grid grid-cols-[150px_1fr] gap-2 rounded-lg border border-info/30 bg-info/5 p-2.5 max-sm:grid-cols-1"><span className="pt-1 text-sm font-semibold">Followed Rules Today</span><div className="flex flex-wrap gap-1.5">{rules.map((item) => <button key={item} onClick={() => toggle("selectedRules", item)} className={cn("rounded-full border px-3 py-1 text-xs transition", day.selectedRules.includes(item) ? "border-info bg-info/20 text-white" : "border-border bg-card hover:border-info/60")}>{item}</button>)}</div></div>
-    </div></details>}
-
     <section className="overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center justify-between border-b border-border px-3 py-2"><div className="flex items-center gap-2"><h2 className="text-sm font-semibold">{report.source === "manual" ? "Today's Trades" : "MT5 Closed Trades"}</h2><span className="text-[11px] text-muted-foreground">{date}</span></div>{report.source === "manual" && <button onClick={addRow} className="flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"><Plus className="size-3.5" /> Add Row</button>}</div>
+      <div className="flex items-center justify-between border-b border-border px-3 py-2"><div className="flex items-center gap-2"><h2 className="text-sm font-semibold">{report.source === "manual" ? "Today's Trades" : "MT5 Closed Trades"}</h2><span className="text-[11px] text-muted-foreground">{date}</span></div>{report.source === "manual" && <button disabled={demo} onClick={addRow} className="flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"><Plus className="size-3.5" /> Add Row</button>}</div>
       <p className="journal-scroll-hint">Swipe the table sideways to view all columns.</p>
       <div className="journal-table-scroll overflow-x-auto" role="region" aria-label="Journal trades table" tabIndex={0}><table className="journal-trades-table w-full min-w-[1800px] border-collapse text-xs">
         <thead className="bg-background/70 text-info"><tr>{["No.","Buy/Sell","Stock","Entry Time","Exit Time","QTY","Entry Price","Exit Price","S / L","T / P","Session","Profit","Reason","Confirmation","Correction","Exit",""].map((item) => <th key={item} className={cn("whitespace-nowrap border-b border-border px-2 py-2 font-semibold", ["Profit","Entry Time","Exit Time"].includes(item) ? "text-center" : "text-left")}>{item}</th>)}</tr></thead>
@@ -231,12 +225,12 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
           <td className="w-24 px-1">{report.source === "manual" ? <EditableCell label={`Stop loss ${row.id}`} value={row.sl} numeric onChange={(value) => updateRow(row.id,"sl",value)} /> : <ImportedLevel value={row.sl} exitPrice={row.exitPrice} hit={row.exit==="Stop Loss Hit"} name="Stop loss"/>}</td>
           <td className="w-24 px-1">{report.source === "manual" ? <EditableCell label={`Take profit ${row.id}`} value={row.tp} numeric onChange={(value) => updateRow(row.id,"tp",value)} /> : <ImportedLevel value={row.tp} exitPrice={row.exitPrice} hit={row.exit==="Target Hit"} name="Take profit"/>}</td>
           <td className="w-24 px-1"><span className="block px-2 py-1.5">{report.source === "manual" ? sessionFromLocalTime(row.time, date) || "—" : row.session || "—"}</span></td>
-          <td className={cn("w-28 px-1", row.profit > 0 ? "bg-profit/10" : row.profit < 0 ? "bg-loss/10" : "")}>{report.source === "manual" ? <input aria-label={`Profit ${row.id}`} type="number" step="any" value={row.profit || ""} onChange={(e) => updateRow(row.id,"profit",e.target.value)} className={cn("w-full min-w-20 rounded border border-transparent bg-transparent px-2 py-1.5 text-center text-xs font-semibold tabular-nums outline-none focus:border-input focus:bg-background", row.profit < 0 ? "text-loss" : "text-profit")} /> : <span className={cn("block px-2 py-1.5 text-center font-semibold tabular-nums",row.profit<0?"text-loss":"text-profit")}>{formatMoney(row.profit)}</span>}</td>
+          <td className={cn("w-28 px-1", row.profit > 0 ? "bg-profit/10" : row.profit < 0 ? "bg-loss/10" : "")}>{report.source === "manual" ? <input disabled={demo} aria-label={`Profit ${row.id}`} type="number" step="any" value={row.profit || ""} onChange={(e) => updateRow(row.id,"profit",e.target.value)} className={cn("w-full min-w-20 rounded border border-transparent bg-transparent px-2 py-1.5 text-center text-xs font-semibold tabular-nums outline-none focus:border-input focus:bg-background", row.profit < 0 ? "text-loss" : "text-profit")} /> : <span className={cn("block px-2 py-1.5 text-center font-semibold tabular-nums",row.profit<0?"text-loss":"text-profit")}>{formatMoney(row.profit)}</span>}</td>
           <td className="w-36 px-1"><Select label={`Reason ${row.id}`} value={row.reason} onChange={(value) => report.source === "manual" ? updateRow(row.id,"reason",value) : report.updateTradeDetails(row.id, { reason: value })} options={REASON_OPTIONS} /></td>
-          <td className="journal-confirmation-cell px-1"><textarea aria-label={`Confirmation ${row.id}`} rows={2} value={row.confirmation} onChange={e => report.source === "manual" ? updateRow(row.id, "confirmation", e.target.value) : report.updateTradeDetails(row.id, { confirmation: e.target.value })} className="journal-confirmation-input" /></td>
+          <td className="journal-confirmation-cell px-1"><textarea disabled={demo} aria-label={`Confirmation ${row.id}`} rows={2} value={row.confirmation} onChange={e => report.source === "manual" ? updateRow(row.id, "confirmation", e.target.value) : report.updateTradeDetails(row.id, { confirmation: e.target.value })} className="journal-confirmation-input" /></td>
           <td className="w-36 px-1"><Select label={`Correction ${row.id}`} value={displayCorrection(row.correction)} onChange={(value) => report.source === "manual" ? updateRow(row.id,"correction",value) : report.updateTradeDetails(row.id, { correction: value })} options={CORRECTION_OPTIONS} /></td>
           <td className={cn("w-36 px-1", row.exit === "Stop Loss Hit" ? "bg-loss/10" : row.exit === "Manual Exit" ? "bg-info/10" : "")}>{report.source === "manual" ? <Select label={`Exit ${row.id}`} value={row.exit} onChange={(value) => updateRow(row.id,"exit",value)} options={["", "Manual Exit", "Stop Loss Hit", "Target Hit"]} /> : <span className="block px-2 py-1.5">{row.exit}</span>}</td>
-          <td className="px-1">{report.source === "manual" && <button aria-label={`Remove trade ${row.id}`} onClick={() => updateDay((current) => ({ ...current, rows: current.rows.filter((item) => item.id !== row.id) }))} className="rounded p-1 text-muted-foreground hover:bg-loss/10 hover:text-loss"><Trash2 className="size-3.5" /></button>}</td>
+          <td className="px-1">{report.source === "manual" && <button disabled={demo} aria-label={`Remove trade ${row.id}`} onClick={() => updateDay((current) => ({ ...current, rows: current.rows.filter((item) => item.id !== row.id) }))} className="rounded p-1 text-muted-foreground hover:bg-loss/10 hover:text-loss"><Trash2 className="size-3.5" /></button>}</td>
         </tr>)}</tbody>
         <tfoot className="bg-background/70"><tr><td colSpan={11} className="px-3 py-2.5 font-medium">{filter === "All trades" ? "Total:" : "Filtered total:"}</td><td className={cn("px-2 py-2.5 text-center font-semibold tabular-nums", filteredTotal < 0 ? "text-loss" : "text-profit")}>{formatMoney(filteredTotal)}</td><td colSpan={3} className="px-2 py-2.5 text-right whitespace-nowrap">{`Current Balance (${balanceCurrency}):`}</td><td className="px-2 py-2.5 text-profit tabular-nums">{formatBalance(balance)}</td><td /></tr></tfoot>
       </table></div>

@@ -1,4 +1,4 @@
-import { mt5UtcTime } from "../src/lib/mt5-time.ts";
+const mt5UtcTime=(raw,offset=0)=>{if(!raw)return null;const time=Date.parse(raw);return Number.isFinite(time)?new Date(time-(Number.isFinite(offset)&&Math.abs(offset)<=14*3600?offset:0)*1000).toISOString():null;};
 const safeNumber = value => typeof value === "number" && Number.isFinite(value) ? value : null;
 const safeString = (value, length = 80) => typeof value === "string" ? value.slice(0, length) : null;
 const isAccountId = value => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

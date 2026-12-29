@@ -1,3 +1,4 @@
+import {useDemo} from "@/lib/demo";
 import { useState, type FormEvent } from "react";
 import { MessageCircle, Send } from "lucide-react";
 import { useJournalReport } from "@/lib/journal-report";
@@ -7,6 +8,7 @@ type Message = { role: "user" | "assistant"; text: string };
 type Topic = ReturnType<typeof answerJournalQuestion>["topic"];
 
 export function JournalChat() {
+  const {demo}=useDemo();
   const report=useJournalReport();
   const [draft,setDraft]=useState("");
   const [messages,setMessages]=useState<Message[]>([]);
@@ -14,13 +16,13 @@ export function JournalChat() {
   const ask=(question:string)=>{
     const text=question.trim().slice(0,300);
     if (!text) return;
-    const answer=answerJournalQuestion(text,report.entries,report.source,report.currency||"USD",topic);
+    const answer=answerJournalQuestion(text,demo?report.entries.map(e=>({...e,isSample:false})):report.entries,report.source,report.currency||"USD",topic);
     const exchange:Message[]=[{role:"user",text},{role:"assistant",text:answer.text}];
     setMessages(current=>[...current,...exchange].slice(-24));
     setTopic(answer.topic); setDraft("");
   };
   const submit=(event:FormEvent)=>{event.preventDefault();ask(draft);};
-  return <section aria-labelledby="journal-chat-title" className="mt-5 space-y-3 rounded-lg border border-border bg-background p-4">
+  return <section data-demo-interactive aria-labelledby="journal-chat-title" className="mt-5 space-y-3 rounded-lg border border-border bg-background p-4">
     <div><h3 id="journal-chat-title" className="flex items-center gap-2 font-semibold"><MessageCircle className="size-4 text-info"/>Journal Chat</h3>
       <p className="mt-1 text-xs text-muted-foreground">Ask about your journal results, mistakes, good points, strategy focus, discipline or ways to improve. Replies use the selected journal’s recorded closed trades and notes.</p></div>
     {messages.length===0 && <div className="flex flex-wrap gap-2">

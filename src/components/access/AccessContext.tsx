@@ -1,3 +1,4 @@
+import {useDemo} from "@/lib/demo";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "@/lib/supabase";
 
@@ -99,15 +100,17 @@ export function AccessProvider({ children }: { children: ReactNode }) {
     } catch { /* Keep this account's temporary access in current page state if storage is unavailable. */ }
     setAccess((current) => ({ ...current, plan }));
   };
+  const {demo}=useDemo();
   const value = useMemo(() => ({
     ...access,
+    plan:demo?"Elite" as MembershipPlan:access.plan,
     setPlan: (plan: MembershipPlan) => update({ plan }),
     setRole: (role: AppRole) => update({ role }),
     activateTemporaryPlan,
-    isAdmin: isSupabaseConfigured && access.role === "Admin",
+    isAdmin: !demo && isSupabaseConfigured && access.role === "Admin",
     isPreview: !isSupabaseConfigured,
     isAccessReady,
-  }), [access, isAccessReady]);
+  }), [access, isAccessReady,demo]);
   return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>;
 }
 export function useAccess() {

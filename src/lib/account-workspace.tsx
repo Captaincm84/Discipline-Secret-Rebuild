@@ -1,3 +1,4 @@
+import {useDemo,demoWorkspace} from "./demo";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "./supabase";
 import type { PaperLedger } from "./paper-ledger";
@@ -21,6 +22,7 @@ type Workspace = {
   source?: "manual" | "mt5";
   accountId?: string;
   journalResetTime?: string;
+  dailyStrategies?: Record<string,string>;
   tasks?: unknown[];
   habits?: unknown[];
   water?: Record<string, { count: number; goal: number; unit?: "glasses" | "litres" }>;
@@ -77,7 +79,7 @@ function flush(id: string) {
 }
 type Context = { data: Workspace; update: (patch: Partial<Workspace>) => void };
 const WorkspaceContext = createContext<Context>({ data: {}, update: () => {} });
-export function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
+function ActualAccountWorkspaceProvider({ children }: { children: ReactNode }) {
   const id = supabaseAuth.readSession()?.user.id || "local";
   const [data, setData] = useState<Workspace>(() => read(id));
   const current = useRef(data);
@@ -153,4 +155,10 @@ export function useAccountWorkspace() { return useContext(WorkspaceContext); }
 export function readWorkspaceTasks<T>() {
   const id = supabaseAuth.readSession()?.user.id || "local";
   return (read(id).tasks || []) as T[];
+}
+
+export function AccountWorkspaceProvider({children}:{children:ReactNode}) {
+ const {demo}=useDemo();
+ const [sample]=useState(demoWorkspace);
+ return demo?<WorkspaceContext.Provider value={{data:sample,update:()=>{}}}>{children}</WorkspaceContext.Provider>:<ActualAccountWorkspaceProvider>{children}</ActualAccountWorkspaceProvider>;
 }

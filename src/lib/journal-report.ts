@@ -1,3 +1,4 @@
+import {useDemo,demoJournal} from "./demo";
 import { tradingDayKey } from "./journal-day";
 import { mt5UtcTime } from "./mt5-time";
 import { useAccountWorkspace } from "./account-workspace";
@@ -207,12 +208,12 @@ function useJournalReportState() {
       .map((row) => ({ row, closedAt: Date.parse(row.closed_at ?? "") }))
       .filter(({ closedAt }) => Number.isFinite(closedAt))
       .sort((a, b) => a.closedAt - b.closedAt || a.row.id.localeCompare(b.row.id))
-      .map(({ row }) => { const entry = toReportEntry(row, resetTime); return entry ? { ...entry, trade: { ...entry.trade, ...details.trades[`${supabaseAuth.readSession()?.user.id}:${row.id}`] } } : null; })
+      .map(({ row }):JournalReportEntry|null => { const entry = toReportEntry(row, resetTime); return entry ? { ...entry, strategy:workspace.data.dailyStrategies?.[entry.date]||entry.strategy, trade: { ...entry.trade, ...details.trades[`${supabaseAuth.readSession()?.user.id}:${row.id}`] } } : null; })
       .filter((row): row is JournalReportEntry => row !== null);
     const stored = readJournalStore();
     const display = withJournalSample(stored, sampleClearedForUser(supabaseAuth.readSession()?.user.id || "local", stored.samplesCleared));
-    return Object.entries(display.days).flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, isSample: Boolean(day.isSample), strategy: day.strategy, trade: {...trade, session: sessionFromLocalTime(trade.time,date) || trade.session} }))).sort((a, b) => a.date.localeCompare(b.date));
-  }, [source, resetTime, cloudTrades, manualVersion, details]);
+    return Object.entries(display.days).flatMap(([date, day]) => day.rows.filter(isJournalTradeEntered).map((trade) => ({ date, isSample: Boolean(day.isSample), strategy: workspace.data.dailyStrategies?.[date]||day.strategy, trade: {...trade, session: sessionFromLocalTime(trade.time,date) || trade.session} }))).sort((a, b) => a.date.localeCompare(b.date));
+  }, [source, resetTime, cloudTrades, manualVersion, details, workspace.data.dailyStrategies]);
   const storedDays = readJournalStore().days;
   const realBalance = Object.values(storedDays).filter(day=>!day.isSample).map(day=>Number(day.initialBalance)).find(value=>Number.isFinite(value)&&value>0);
   const sampleBalance = entries.some(entry=>entry.isSample) ? 5000 : null;
@@ -233,8 +234,19 @@ function useJournalReportState() {
 }
 
 const JournalReportContext = createContext<ReturnType<typeof useJournalReportState> | null>(null);
-export function JournalReportProvider({ children }: { children: ReactNode }) {
-  return createElement(JournalReportContext.Provider, { value: useJournalReportState() }, children);
+function ActualJournalReportProvider({children}:{children:ReactNode}) {
+ const value=useJournalReportState();
+ return createElement(JournalReportContext.Provider,{value},children);
+}
+function DemoJournalReportProvider({children}:{children:ReactNode}) {
+ const [sample]=useState(demoJournal);
+ const entries=useMemo(()=>Object.entries(sample.days).flatMap(([date,day])=>day.rows.map(trade=>({date,trade,isSample:true,strategy:day.strategy}))),[sample]);
+ const value={source:"manual" as const,entries,selectedAccountId:"",mt5Account:null,mt5Accounts:[],initialBalance:5000,savedInitialBalance:"5000",currentBalance:5000+entries.reduce((sum,e)=>sum+e.trade.profit,0),currency:"USD",loading:false,error:"",accountSyncedAt:null,cloudTradeCount:0,resetTime:"00:00",intervalSeconds:15,setRefreshInterval:()=>{},setSource:()=>{},selectMt5Account:()=>{},saveInitialBalance:()=>{},updateTradeDetails:()=>{},setResetTime:()=>{}};
+ return createElement(JournalReportContext.Provider,{value},children);
+}
+export function JournalReportProvider({children}:{children:ReactNode}) {
+ const {demo}=useDemo();
+ return createElement(demo?DemoJournalReportProvider:ActualJournalReportProvider,null,children);
 }
 export function useJournalReport() {
   const value = useContext(JournalReportContext);

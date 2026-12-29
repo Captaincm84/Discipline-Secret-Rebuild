@@ -1,3 +1,4 @@
+import {useDemo} from "@/lib/demo";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, ChartNoAxesCombined, Check, CheckCircle2, ClipboardList, Crown, Download, FileText, Gem, LineChart, LoaderCircle, Newspaper, ShieldCheck, Sparkles, Target, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,7 @@ function PlanCard({ plan, onSelect }: { plan: Plan; onSelect: (name: string) => 
 }
 
 export function Membership() {
+  const {demo}=useDemo();
   const { plan: currentPlan } = useAccess();
   const [step, setStep] = useState<"plans" | "checkout" | "success">("plans");
   const [selectedPlan, setSelectedPlan] = useState<Plan>(plans[1]);
@@ -51,6 +53,7 @@ export function Membership() {
   const [busy, setBusy] = useState(false);
   const [activation, setActivation] = useState<{ plan: "Pro" | "Elite"; endsAt: string | null; demo: boolean } | null>(null);
   const activate = async () => {
+    if(demo)return;
     if (busy) return;
     setBusy(true); setNotice("");
     try {
@@ -66,7 +69,7 @@ export function Membership() {
   return <div className="space-y-4">
     <div><p className="text-xs text-muted-foreground">Current plan</p><p className="text-sm font-semibold">{currentPlan}</p></div>
     {step === "plans" && <><div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-3">{plans.map(item => <PlanCard key={item.name} plan={{ ...item, cta: item.name === currentPlan ? "Current Plan" : item.name === "Free" || currentPlan === "Elite" ? "Included" : item.cta }} onSelect={name => { if (name === "Free" || name === currentPlan || currentPlan === "Elite") return; setSelectedPlan(plans.find(p => p.name === name)!); setNotice(""); setStep("checkout"); }}/>)}</div><p className="text-xs text-muted-foreground">Demo membership: Pro or Elite access for 30 days. No payment is collected. One demo period per account; upgrading during the demo keeps its original expiry.</p></>}
-    {step === "checkout" && <div className="space-y-4"><button disabled={busy} onClick={()=>{setStep("plans");setNotice("");}} className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm"><ArrowLeft className="size-4"/>Back to plans</button><section className="mx-auto max-w-2xl rounded-lg border border-border bg-card p-5"><h3 className="text-lg font-semibold">Checkout · {selectedPlan.name}</h3><p className="mt-2 text-sm text-muted-foreground">Activate your 30-day demo membership. No card, UPI or payment is required.</p><div className="my-4 flex justify-between border-y border-border py-3 text-sm"><span>Amount due today</span><b>{"\u20B90"}</b></div><ul className="grid gap-2 sm:grid-cols-2">{selectedPlan.features.filter(f=>f.included).map(f=><li key={f.label} className="flex items-center gap-2 text-xs"><CheckCircle2 className="size-4 text-profit shrink-0"/>{f.label}</li>)}</ul><button disabled={busy} onClick={()=>void activate()} className="mt-5 flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy&&<LoaderCircle className="size-4 animate-spin"/>}{busy?"Activating…":"Confirm demo membership"}</button>{notice&&<p role="alert" className="mt-3 text-sm text-loss">{notice}</p>}</section></div>}
+    {step === "checkout" && <div className="space-y-4"><button disabled={busy} onClick={()=>{setStep("plans");setNotice("");}} className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm"><ArrowLeft className="size-4"/>Back to plans</button><section className="mx-auto max-w-2xl rounded-lg border border-border bg-card p-5"><h3 className="text-lg font-semibold">Checkout · {selectedPlan.name}</h3><p className="mt-2 text-sm text-muted-foreground">Activate your 30-day demo membership. No card, UPI or payment is required.</p><div className="my-4 flex justify-between border-y border-border py-3 text-sm"><span>Amount due today</span><b>{"\u20B90"}</b></div><ul className="grid gap-2 sm:grid-cols-2">{selectedPlan.features.filter(f=>f.included).map(f=><li key={f.label} className="flex items-center gap-2 text-xs"><CheckCircle2 className="size-4 text-profit shrink-0"/>{f.label}</li>)}</ul><button disabled={busy||demo} onClick={()=>void activate()} className="mt-5 flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy&&<LoaderCircle className="size-4 animate-spin"/>}{busy?"Activating…":"Confirm demo membership"}</button>{notice&&<p role="alert" className="mt-3 text-sm text-loss">{notice}</p>}</section></div>}
     {step === "success" && activation && <section className="mx-auto max-w-2xl space-y-4 rounded-lg border border-profit/30 bg-card p-5 sm:p-6"><div className="flex items-center gap-3"><CheckCircle2 className="size-10 text-profit"/><div><h3 className="text-lg font-semibold">Membership Successful</h3><p className="text-sm text-muted-foreground">Thank you! Your {activation.plan} membership is now active.</p></div></div><p className="text-xs text-muted-foreground">{activation.demo ? "Demo membership · No payment collected." : "Existing membership."} {activation.endsAt && `Access expires on ${new Date(activation.endsAt).toLocaleDateString()}.`}</p><h4 className="text-sm font-semibold">You can now access:</h4><ul className="grid gap-2 sm:grid-cols-2">{selectedPlan.features.filter(f=>f.included).map(f=><li key={f.label} className="flex items-center gap-2 text-xs"><CheckCircle2 className="size-4 shrink-0 text-profit"/>{f.label}</li>)}</ul><button onClick={()=>setStep("plans")} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Return to Membership</button></section>}
   </div>;
 }

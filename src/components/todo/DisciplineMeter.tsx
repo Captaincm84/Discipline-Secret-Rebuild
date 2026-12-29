@@ -1,22 +1,25 @@
+import { CircleAlert } from "lucide-react";
+import {useDemo} from "@/lib/demo";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { useJournalReport } from "@/lib/journal-report";
-import { readJournalStore } from "@/lib/journal-store";
 import { tradingBehaviour } from "@/lib/trading-behaviour";
-import { disciplineScore } from "@/lib/discipline-score";
+import { disciplineScore,journalFillWarnings } from "@/lib/discipline-score";
 export function DisciplineMeter({date}:{date:string}) {
+ const {demo}=useDemo();
  const {data}=useAccountWorkspace(), report=useJournalReport();
  const tasks=(data.tasks||[]) as Array<{date:string;done:boolean}>;
  const habits=(data.habits||[]) as Array<{date:string;type:string}>;
  const dayTasks=tasks.filter(t=>t.date===date), dayHabits=habits.filter(h=>h.date===date);
- const entries=report.entries.filter(e=>!e.isSample&&(e.entryDay||e.date)===date);
+ const entries=report.entries.filter(e=>(demo||!e.isSample)&&e.date===date);
  const behaviour=tradingBehaviour(entries,report.source);
- const flags=new Set([...behaviour.quick,...behaviour.lossCooldown,...behaviour.overtrading]);
- const review=report.source==="manual"?readJournalStore().days[date]:undefined;
- const status=disciplineScore({tasksDone:dayTasks.filter(t=>t.done).length,tasksTotal:dayTasks.length,water:data.water?.[date]?.count||0,waterGoal:data.water?.[date]?.goal||8,exercise:data.exercise?.[date]||0,goodHabits:dayHabits.filter(h=>h.type==="Good").length,badHabits:dayHabits.filter(h=>h.type==="Bad").length,trades:entries.length,reviewFlags:flags.size,rules:review?.selectedRules?.length||0,mistakes:review?.selectedMistakes?.length||0});
+ const flags=new Set([...behaviour.quick,...behaviour.lossCooldown,...behaviour.overtrading,...behaviour.qtyExceed]);
+ const status=disciplineScore({tasksDone:dayTasks.filter(t=>t.done).length,tasksTotal:dayTasks.length,water:data.water?.[date]?.count||0,waterGoal:data.water?.[date]?.goal||8,exercise:data.exercise?.[date]||0,goodHabits:dayHabits.filter(h=>h.type==="Good").length,badHabits:dayHabits.filter(h=>h.type==="Bad").length,trades:entries.length,reviewFlags:flags.size,rules:dayHabits.filter(h=>h.type==="Good").length,mistakes:dayHabits.filter(h=>h.type==="Bad").length,overallProfit:report.entries.filter(e=>demo||!e.isSample).reduce((n,e)=>n+e.trade.profit,0),dailyProfit:entries.reduce((n,e)=>n+e.trade.profit,0),overtrading:behaviour.overtrading.size>0||behaviour.sessions.length>0,qtyExceed:behaviour.qtyExceed.size>0||entries.some(e=>/qty exceed/i.test(e.trade.correction))});
+ const missing=journalFillWarnings(entries.map(e=>e.trade));
+ const warning=missing.map(x=>`${x.key === "confirmation"?"Confirmations":x.key === "correction"?"Corrections":"Reason"}: ${Math.round(x.rate*100)}% filled`).join(" · ");
  const colors=["#9f2437","#e44e39","#f49d42","#ebcd32","#72ce3e","#22b56b"];
  const point=(angle:number,r:number)=>[100+Math.cos(angle*Math.PI/180)*r,91+Math.sin(angle*Math.PI/180)*r];
  const needle=point(180+status.score*1.8,57);
- return <div className="flex w-full flex-1 justify-center sm:w-auto" title={status.detail}>
+ return <div className="flex w-full flex-1 flex-col items-center justify-center sm:w-auto">
   <svg viewBox="0 0 200 114" className="h-24 w-44" role="img" aria-label={`Discipline meter. ${status.label}, ${status.score} percent. ${status.detail}`}>
    {colors.map((color,i)=>{const a=point(180+i*30+1,76),b=point(180+(i+1)*30-1,76);return <path key={color} d={`M ${a[0]} ${a[1]} A 76 76 0 0 1 ${b[0]} ${b[1]}`} stroke={color} strokeWidth="18" fill="none"/>;})}
    <text x="100" y="61" textAnchor="middle" fill="currentColor" fontSize="12" fontWeight="600">{status.label}</text>
@@ -24,5 +27,7 @@ export function DisciplineMeter({date}:{date:string}) {
    <circle cx="100" cy="91" r="6" fill="#f15b6c"/>
    <text x="100" y="111" textAnchor="middle" fill="currentColor" fontSize="10">{status.score}% · Daily progress</text>
   </svg>
+  {missing.length>0&&<div className="group relative flex justify-center"><button type="button" aria-label="Incomplete journal columns" aria-describedby="track-meter-warning" className="rounded-full p-1 text-loss focus-visible:outline-2 focus-visible:outline-loss"><CircleAlert className="size-5 animate-pulse"/></button><div id="track-meter-warning" role="tooltip" className="pointer-events-none absolute top-full z-30 hidden w-64 rounded-lg border border-loss/40 bg-card p-3 text-center text-xs shadow-lg group-hover:block group-focus-within:block"><strong className="text-loss">Complete your journal and tracker</strong><p className="mt-1">{warning}. Fill these columns and your daily habits to make the Track Meter more useful.</p></div></div>}
+
  </div>;
 }

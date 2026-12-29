@@ -120,7 +120,7 @@ function ChartCard({ number }: { number: number }) {
         <button type="button" onClick={()=>setFullscreen(value=>!value)} aria-label={fullscreen ? `Exit Full Screen ${number}` : `Full Screen ${number}`} title={fullscreen ? "Exit Full Screen" : "Full Screen"} className="rounded-md border border-border bg-background p-2 hover:bg-surface-alt">
           {fullscreen ? <Minimize2 className="size-4"/> : <Maximize2 className="size-4"/>}
         </button>
-        <form onSubmit={applySymbol} className="flex min-w-0 items-center gap-1"><label><span className="sr-only">Search symbol for chart {number}</span><input list={`chart-symbols-${number}`} aria-label={`Search symbol for chart ${number}`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search NSE stocks or symbol" className="w-36 rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary sm:w-48"/><datalist id={`chart-symbols-${number}`}>{symbols.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</datalist></label><button aria-label={`Apply symbol to chart ${number}`} className="rounded-md border border-border bg-background p-1.5 hover:bg-surface-alt"><Search className="size-3.5"/></button></form>
+        <form data-demo-interactive onSubmit={applySymbol} className="flex min-w-0 items-center gap-1"><label><span className="sr-only">Search symbol for chart {number}</span><input list={`chart-symbols-${number}`} aria-label={`Search symbol for chart ${number}`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search NSE stocks or symbol" className="w-36 rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary sm:w-48"/><datalist id={`chart-symbols-${number}`}>{symbols.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</datalist></label><button aria-label={`Apply symbol to chart ${number}`} className="rounded-md border border-border bg-background p-1.5 hover:bg-surface-alt"><Search className="size-3.5"/></button></form>
         <label className="relative"><span className="sr-only">Chart {number} timeframe</span><select aria-label={"Chart " + number + " timeframe"} value={interval} onChange={(e) => setInterval(e.target.value)} className="max-w-28 appearance-none rounded-md border border-input bg-background py-1.5 pl-2 pr-2 text-xs outline-none focus:ring-1 focus:ring-primary">{intervals.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
       </div>
     </div>
@@ -137,10 +137,11 @@ export function TradingViewCharts() {
   const displayPlan: Plan = isAdmin ? "Elite" : plan;
   const planInfo = plans.find((x) => x.name === displayPlan)!;
   return <div className="space-y-4">
-    <div className="flex items-start justify-start">
+    <div className="flex flex-wrap items-center justify-start gap-3">
       <span className={cn("inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs font-medium", displayPlan === "Elite" ? "border-warning text-warning" : "border-border text-foreground")}>
         {displayPlan} · {planInfo.charts} {planInfo.charts === 1 ? "chart" : "charts"}
       </span>
+      <span className="text-xs text-muted-foreground">Pro Plan: 2 Charts <span className="mx-1">|</span> Elite Plan: 6 Charts</span>
     </div>
     <div className={cn("grid min-w-0 gap-3", displayPlan === "Free" ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2", displayPlan === "Elite" && "2xl:grid-cols-3")}>
       {Array.from({ length: planInfo.charts }, (_, i) => <ChartCard key={i + 1} number={i + 1} />)}

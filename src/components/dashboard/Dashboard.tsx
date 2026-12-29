@@ -1,3 +1,5 @@
+import {useDemo,DemoBoundary} from "@/lib/demo";
+import {isPriorityTradeAlert,playTradeAlertSound,unlockTradeAlertSound} from "@/lib/trade-alerts";
 import { DailyProgress } from "@/components/todo/DailyProgress";
 import { useAccountWorkspace } from "@/lib/account-workspace";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -97,6 +99,7 @@ type HomeTask = { id: string; title: string; date: string; done: boolean; priori
 type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertrading" | "AI Analysis" | "News" | "Daily Tracker" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
+  const {demo,setDemo}=useDemo();
   const [active, setActive] = useState<string>("Dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [range, setRange] = useState<Range>("30");
@@ -134,7 +137,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [authMessage, setAuthMessage] = useState("");
   const journalReport = useJournalReport();
   const sampleDays=Object.entries(readJournalStore().days).filter(([,d])=>d.isSample);
-  const samplePending=!sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local");
+  const samplePending=!demo&&!sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local");
   const notices:{id:string;title:string;sub:string;ago:string;tone:string}[]=[];
   if(samplePending)notices.push({id:"sample",title:"Sample journal",sub:"Example trades appear in analytics until you clear sample data.",ago:"Sample",tone:"text-warning"});
   const noticeBehaviour=tradingBehaviour(journalReport.entries.filter(entry=>!entry.isSample),journalReport.source);
@@ -146,43 +149,49 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
       if(g.losses>=3)notices.push({id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-loss"});
     }
   }
+  if(!demo)for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id))){notices.push({id:"quantity:"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Review the quantity on this losing trade against your planned limit.`,ago:entry.date,tone:"text-loss"});}
   const noticeStoreKey=eventAlertKey+":notices";
   const [triggeredNotices,setTriggeredNotices]=useState<Array<{id:string;title:string;sub:string;ago:string;tone:string}>>(()=>{try{const value=JSON.parse(localStorage.getItem(noticeStoreKey)||"[]");return Array.isArray(value)?value.slice(0,30):[];}catch{return [];}});
   useEffect(()=>{try{localStorage.setItem(noticeStoreKey,JSON.stringify(triggeredNotices));}catch{}},[triggeredNotices,noticeStoreKey]);
-  notices.unshift(...triggeredNotices);
+  if(!demo)notices.unshift(...triggeredNotices);
   const seenNoticeIds=useRef<Set<string>|null>(null);
+  const seenNoticeScope=useRef("");
   const currentNoticeIds=notices.map(n=>n.id).join("|");
   useEffect(()=>{
-    const next=new Set(notices.filter(n=>!n.id.startsWith("sample")).map(n=>n.id));
-    if(seenNoticeIds.current && [...next].some(id=>!seenNoticeIds.current!.has(id))) {setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);}
+    const scope=journalReport.source+":"+(journalReport.mt5Account?.id||"manual");
+    if(scope!==seenNoticeScope.current){seenNoticeScope.current=scope;seenNoticeIds.current=null;}
+    if(demo){seenNoticeIds.current=null;return;}
+    if(journalReport.loading || journalReport.source==="mt5"&&!journalReport.mt5Account)return;
+    const next=new Set(notices.filter(n=>!n.id.startsWith("sample")&&isPriorityTradeAlert(n.title)&&n.ago===getJournalDayKey(new Date(),journalReport.resetTime)).map(n=>n.id));
+    if(seenNoticeIds.current && [...next].some(id=>!seenNoticeIds.current!.has(id))) {setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);playTradeAlertSound();}
     seenNoticeIds.current=next;
-  },[currentNoticeIds]);
+  },[currentNoticeIds,demo,journalReport.loading,journalReport.source,journalReport.mt5Account?.id]);
   useEffect(()=>{
-    const receive=(event:Event)=>{const detail=(event as CustomEvent<{id:string;title:string;message:string}>).detail;if(!detail?.id)return;
+    const receive=(event:Event)=>{const detail=(event as CustomEvent<{id:string;title:string;message:string}>).detail;if(!detail?.id||demo)return;
       setTriggeredNotices(old=>[{id:detail.id,title:detail.title,sub:detail.message,ago:"Now",tone:"text-warning"},...old.filter(n=>n.id!==detail.id)].slice(0,30));
-      setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);
+      // The notice-ID effect handles derived warnings; incoming priority events alert here.
+      if(isPriorityTradeAlert(detail.title)){setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);playTradeAlertSound();}
     };
     window.addEventListener("discipline-alert",receive);
     return()=>window.removeEventListener("discipline-alert",receive);
-  },[]);
+  },[demo]);
   const unread=notices.filter(n=>!readNotices.has(n.id)).length;
 
   async function toggleEventAlerts() {
+    if(demo)return;
     if (eventAlertsEnabled) {
       localStorage.removeItem(eventAlertKey);
       setEventAlertsEnabled(false);
       setEventAlertMessage("High-impact event reminders disabled.");
       return;
     }
-    let permission="unavailable";
-    if("Notification" in window){permission=Notification.permission;if(permission==="default")permission=await Notification.requestPermission();}
     localStorage.setItem(eventAlertKey,"enabled");
     setEventAlertsEnabled(true);
-    setEventAlertMessage(permission==="granted"?"High-impact event reminders enabled.":"In-app event reminders enabled. Desktop alerts need browser notification permission.");
+    setEventAlertMessage("Event reminders will appear in your notification list.");
   }
 
   useEffect(()=>{
-    if (!eventAlertsEnabled) return;
+    if (!eventAlertsEnabled || demo) return;
     const checkEvents=()=>{
       const now=Date.now(), soon=15*60000;
       const due=(workspace.data.marketEvents || []).filter(event=>{
@@ -196,10 +205,6 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
         if(sent.includes(key))continue;
         window.dispatchEvent(new CustomEvent("discipline-alert",{detail:{id:"event:"+key,title:"High-impact market event",message:event.title+" · "+new Date(event.time).toLocaleString()}}));
         try {
-          if("Notification" in window && Notification.permission==="granted")new Notification("High-impact market event",{
-            body:event.title+" · "+new Date(event.time).toLocaleString(),
-            tag:"smm-event-"+key,
-          });
           sent.push(key);
         } catch {}
       }
@@ -208,7 +213,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     checkEvents();
     const timer=window.setInterval(checkEvents,30000);
     return ()=>window.clearInterval(timer);
-  },[eventAlertsEnabled,eventAlertKey,workspace.data.marketEvents]);
+  },[eventAlertsEnabled,eventAlertKey,workspace.data.marketEvents,demo]);
 
 
   useEffect(() => {
@@ -261,10 +266,13 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
   const selectPage = (page: string) => {
     if (!isAdmin && page === "Admin Dashboard") { setLockedPage("Admin Dashboard"); return; }
-    if (!isAdmin && page === "Tutorials" && plan !== "Elite") { setLockedPage("Tutorials"); return; }
+    if (!isAdmin && ["Tutorials","AI Analysis"].includes(page) && plan !== "Elite") { setLockedPage(page as DashboardPage); return; }
     setActive(page);
   };
 
+  useEffect(()=>{
+    if(!demo&&isAccessReady&&!isAdmin&&plan!=="Elite"&&["Tutorials","AI Analysis"].includes(active)){setLockedPage(active as DashboardPage);setActive("Dashboard");}
+  },[demo,isAccessReady,isAdmin,plan,active]);
   const chartData = equityLine;
   const donut = [{ v: winners.length }, { v: losers.length }];
   const excludedGutterPages = ["Journal", "Tutorials", "Blog", "E-Book Store", "Mind Reset"];
@@ -272,15 +280,16 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const headerGutter = excludedGutterPages.includes(active) ? "lg:px-6" : "lg:px-10 xl:px-[72px]";
 
   return (
-    <div className="flex min-h-screen w-full bg-background text-foreground">
+    <div onPointerDownCapture={unlockTradeAlertSound} onKeyDownCapture={unlockTradeAlertSound} className="flex min-h-screen w-full bg-background text-foreground">
       <Sidebar accessReady={isAccessReady} plan={plan} isAdmin={isAdmin} active={active} onSelect={selectPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
       <div className="min-w-0 flex-1">
         <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
           <div className="header-leading flex items-center gap-2">
-            {isPreview && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
+            <label className="flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button>Demo</label>
+            {isPreview && !demo && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
             <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>{(active === "Dashboard" || active === "Analytics") && journalReport.source === "mt5" && <div className="min-w-0 text-xs"><select aria-label="MT5 account" value={journalReport.selectedAccountId} onChange={e=>journalReport.selectMt5Account(e.target.value)} className="max-w-[155px] truncate rounded-md border border-border bg-card px-2 py-1.5 sm:max-w-[230px]"><option value="">Auto (latest synced)</option>{journalReport.mt5Accounts.map(a=><option value={a.id} key={a.id}>{a.mt5_login} · {a.mt5_server}</option>)}</select></div>}
           </div>
-          <div className="header-actions flex items-center gap-2"><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{plan}</span>
+          <div className="header-actions flex items-center gap-2"><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{demo?"Demo · Read only":plan}</span>
             {active === "Dashboard" && <div className="header-range relative" data-dashboard-popup>
               <button onClick={() => { setRangeOpen(!rangeOpen); setNotifOpen(false); setProfileOpen(false); }}
                 className="flex items-center gap-2 rounded-md border border-input bg-card px-3 py-2 text-sm whitespace-nowrap hover:bg-surface-alt">
@@ -311,7 +320,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                   </div>
                   <div className="border-b border-border px-3 py-2">
                     <p className="text-xs text-muted-foreground">Reminder for saved high-impact events, 15 minutes before. Works while this site is open.</p>
-                    <button className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs" onClick={()=>void toggleEventAlerts()}>{eventAlertsEnabled?"Turn off event reminders":"Enable event reminders"}</button>
+                    <button disabled={demo} className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50" onClick={()=>void toggleEventAlerts()}>{eventAlertsEnabled?"Turn off event reminders":"Enable event reminders"}</button>
                     {eventAlertMessage && <p role="status" className="mt-2 text-xs text-muted-foreground">{eventAlertMessage}</p>}
                   </div>
                   {!notices.length&&<p className="p-3 text-xs text-muted-foreground">No notifications.</p>}{notices.map(n => (
@@ -335,9 +344,10 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </div>
           </div>
         </header>
+        {demo&&<p role="status" className="border-b border-primary/25 bg-primary/10 px-4 py-2 text-xs text-info">Demo · Read-only sample data. All member features are unlocked for preview; your account is unchanged.</p>}
 
         {active === "Dashboard" ? (
-        <main className={`space-y-4 ${pageGutter}`}>
+        <main key={demo?"demo":"live"} className={`space-y-4 ${pageGutter}`}><DemoBoundary>
           <section>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Papertrading P&amp;L</h2>
@@ -360,7 +370,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <Kpi icon={TrendingUp} label="Today's P&L" value={fmt(todayPnl)} tone={todayPnl < 0 ? "loss" : todayPnl > 0 ? "profit" : undefined} />
             <Kpi icon={TrendingUp} label="Profit in %" value={initialBalance && initialBalance > 0 ? `${(journalPnl / initialBalance * 100).toFixed(2)}%` : "—"} tone={journalPnl < 0 ? "loss" : "profit"} />
             <Kpi icon={Sigma} label="Profit Factor" value={profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞"} />
-            <Kpi icon={Trophy} label="Win Rate" value={journalRows.length ? `${(winners.length / journalRows.length * 100).toFixed(1)}%` : "—"} tone={journalRows.length ? "profit" : undefined} />
+            <Kpi icon={Trophy} label="Win Rate" value={journalRows.length ? `${(winners.length / allJournalRows.length * 100).toFixed(1)}%` : "—"} tone={journalRows.length ? "profit" : undefined} />
           </div>
           </section>
 
@@ -482,20 +492,20 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               <ul className="mt-2">
                 {shownTasks.slice(0, 3).map((t) => (
                   <li key={t.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 hover:bg-surface-alt/40">
-                    <button role="checkbox" aria-checked={t.done} aria-label={t.title}
+                    <button disabled={demo} role="checkbox" aria-checked={t.done} aria-label={t.title}
                       onClick={() => workspace.update({ tasks: tasks.map(x => x.id === t.id ? { ...x, done: !x.done } : x) })}>
                       {t.done ? <CheckCircle2 className="size-5 text-profit" /> : <Circle className="size-5 text-muted-foreground" />}
                     </button>
                     <span className={cn("min-w-0 flex-1 truncate text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
                     <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", prioClass[t.priority] || prioClass.Medium)}>{t.priority || "Medium"}</span>
                     <ChevronRight className="size-4 text-muted-foreground" />
-                  </li>))}{!isPreview && <li className="py-5 text-center text-xs text-muted-foreground">Your tasks will appear here.</li>}
+                  </li>))}{!isPreview && !shownTasks.length && <li className="py-5 text-center text-xs text-muted-foreground">Your tasks will appear here.</li>}
               </ul>
             </Card>
           </div>
-        </main>
+        </DemoBoundary></main>
         ) : active !== "Dashboard" ? (
-          <main className={`space-y-4 ${pageGutter}`}>{active === "Admin Dashboard" && !isAdmin ? null : renderPage(active as DashboardPage, (page) => selectPage(page))}</main>
+          <main key={demo?"demo":"live"} className={`space-y-4 ${pageGutter}`}><DemoBoundary>{active === "Admin Dashboard" && !isAdmin ? null : renderPage(active as DashboardPage, (page) => selectPage(page))}</DemoBoundary></main>
         ) : (
           <div className="flex h-[60vh] flex-col items-center justify-center gap-2 p-6 text-center">
             <p className="text-lg font-semibold">{active}</p>
@@ -505,7 +515,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
         )}
       </div>
       {authModalOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4"><section role="dialog" aria-modal="true" aria-labelledby="profile-login-title" className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="profile-login-title" className="text-lg font-semibold">Sign in</h2><button aria-label="Close sign in" onClick={()=>setAuthModalOpen(false)} className="rounded p-1 text-muted-foreground hover:bg-surface-alt"><X className="size-4"/></button></div><p className="mt-1 text-xs text-muted-foreground">Sign in with Google or email and password.</p><button type="button" disabled className="mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-border px-3 py-2.5 text-sm font-medium opacity-50"><b>G</b>Continue with Google</button><div className="my-3 flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground"><span className="h-px flex-1 bg-border"/>or email<span className="h-px flex-1 bg-border"/></div><form onSubmit={(event)=>{event.preventDefault();setAuthMessage("Connect Supabase Project URL and public anon key to enable sign in.");}} className="space-y-3"><label className="block space-y-1.5 text-xs font-medium">Email<input type="email" defaultValue="trader@example.com" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><label className="block space-y-1.5 text-xs font-medium">Password<input type="password" defaultValue="ExamplePass123!" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><button className="w-full rounded-md bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">Sign in with email</button></form><p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">Supabase is not connected. These are example values only; authentication is unavailable until project keys are configured.</p>{authMessage&&<p role="status" className="mt-2 text-xs text-info">{authMessage}</p>}</section></div>}
-      {lockedPage && <LockedFeature title={lockedPage === "Admin Dashboard" ? "Admin access required" : `${lockedPage} is an Elite feature`} description={lockedPage === "Admin Dashboard" ? "You do not have permission to access administrative tools." : "This section is included with the Elite preview plan. Choose a plan to review membership details."} onClose={() => setLockedPage(null)} onUpgrade={() => { setLockedPage(null); setActive("Membership"); }} />}
+      {lockedPage && <LockedFeature title={lockedPage === "Admin Dashboard" ? "Admin access required" : `${lockedPage} is an Elite feature`} description={lockedPage === "Admin Dashboard" ? "You do not have permission to access administrative tools." : "This section requires an active Elite membership. View plans to upgrade, or turn on Demo for a read-only preview."} onClose={() => setLockedPage(null)} onUpgrade={() => { setLockedPage(null); setActive("Membership"); }} />}
     </div>
   );
 }

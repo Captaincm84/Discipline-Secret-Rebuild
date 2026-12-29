@@ -1,3 +1,4 @@
+import {useDemo} from "@/lib/demo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BrainCircuit, LoaderCircle } from "lucide-react";
 import { tradingBehaviour, QUICK_TRADE_MINUTES } from "@/lib/trading-behaviour";
@@ -35,15 +36,17 @@ export function AIAnalysisPage({ onUpgrade, onOpenJournal }: { onUpgrade?: () =>
 }
 
 function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
+  const {demo}=useDemo();
   const { plan, isAdmin, isAccessReady } = useAccess();
   const currentReport = useJournalReport();
   const accountId = currentReport.mt5Account?.id;
   const accountLabel = currentReport.mt5Account ? currentReport.mt5Account.mt5_login + " · " + currentReport.mt5Account.mt5_server : undefined;
   const open = true;
   const report = useJournalReport();
-  const liveBehaviour=useMemo(()=>tradingBehaviour(report.entries.filter(e=>!e.isSample),report.source),[report.entries,report.source]);
+  const analysisEntries=useMemo(()=>demo?report.entries.map(e=>({...e,isSample:false})):report.entries,[demo,report.entries]);
+  const liveBehaviour=useMemo(()=>tradingBehaviour(analysisEntries.filter(e=>!e.isSample),report.source),[analysisEntries,report.source]);
   const liveStats = useMemo(() => {
-    const trades = report.entries.filter(e=>!e.isSample && (report.source === "mt5" || !!(e.trade.exit || e.trade.exitTime || e.trade.exitPrice || e.trade.profit))).map(e => e.trade);
+    const trades = analysisEntries.filter(e=>!e.isSample && (report.source === "mt5" || !!(e.trade.exit || e.trade.exitTime || e.trade.exitPrice || e.trade.profit))).map(e => e.trade);
     let wins = 0, losses = 0, grossWin = 0, grossLoss = 0, ws = 0, ls = 0, maxWin = 0, maxLoss = 0;
     const corrections = new Map<string, number>();
     for (const t of trades) {
@@ -55,17 +58,17 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
       if (t.correction && !/^(none|n\/a|-)$/i.test(t.correction)) corrections.set(t.correction,(corrections.get(t.correction)||0)+1);
     }
     const money=(n:number)=>new Intl.NumberFormat("en-IN",{style:"currency",currency:report.currency||"USD",maximumFractionDigits:2}).format(n);
-    const insights=journalInsights(report.entries,report.source);
+    const insights=journalInsights(analysisEntries,report.source);
     const ranked=[...insights.sessions.map(g=>({...g,label:"Session: "+g.label})),...insights.patterns.map(g=>({...g,label:"Setup: "+g.label}))].filter(g=>g.sufficient).sort((a,b)=>b.net-a.net);
     const describe=(g:typeof ranked[number])=>g.label+" | "+money(g.net)+" ("+g.count+" trades, "+g.days+" days)";
     const positive=ranked.filter(g=>g.net>0).slice(0,3).map(describe);
     const negative=ranked.filter(g=>g.net<0).reverse().slice(0,3).map(describe);
     const mistakes=[...corrections].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([label,count])=>label+" ("+count+" tagged trades)");
     return {count:trades.length,wins,losses,rate:trades.length?wins/trades.length*100:0,net:grossWin-grossLoss,avgWin:wins?grossWin/wins:0,avgLoss:losses?grossLoss/losses:0,maxWin,maxLoss,positive,negative,mistakes,money};
-  }, [report.entries, report.currency, report.source]);
+  }, [analysisEntries, report.currency, report.source]);
   const cacheKey=`discipline.ai-report.v5:${supabaseAuth.readSession()?.user.id||"local"}:${report.source}:${accountId||"manual"}`;
   type SavedReport={highlights?: Array<{label:string;text:string}>;createdAt:number;stats:Omit<typeof liveStats,"money">;behaviour:{quickCount:number;sessions:typeof liveBehaviour.sessions}};
-  const readReport=():SavedReport|null=>{try{return JSON.parse(localStorage.getItem(cacheKey)||localStorage.getItem(cacheKey.replace(".v5:",".v4:"))||"null");}catch{return null;}};
+  const readReport=():SavedReport|null=>{if(demo)return null;try{return JSON.parse(localStorage.getItem(cacheKey)||localStorage.getItem(cacheKey.replace(".v5:",".v4:"))||"null");}catch{return null;}};
   const [saved,setSaved]=useState<SavedReport|null>(readReport);
   const [clock,setClock]=useState(Date.now());
   const [nextAt,setNextAt]=useState<number>(0);
@@ -77,24 +80,24 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
   const [generating,setGenerating]=useState(false);
   const reviewScope=report.source==="mt5"?"mt5:"+accountId:"manual";
   useEffect(()=>{
-    if(!isSupabaseConfigured || !accountId && report.source==="mt5")return;
+    if(demo || !isSupabaseConfigured || !accountId && report.source==="mt5")return;
     let active=true;
-    void supabaseRest<SavedReport|null>("rpc/daily_journal_review",{method:"POST",body:JSON.stringify({p_scope:reviewScope})}).then(value=>{if(active&&value){setSaved(value);try{localStorage.setItem(cacheKey,JSON.stringify(value));}catch{}}}).catch(()=>{});
+    void supabaseRest<SavedReport|null>("rpc/daily_journal_review",{method:"POST",body:JSON.stringify({p_scope:reviewScope})}).then(value=>{if(active&&value){setSaved(value);if(!demo)try{localStorage.setItem(cacheKey,JSON.stringify(value));}catch{}}}).catch(()=>{});
     return()=>{active=false;};
-  },[reviewScope,cacheKey]);
+  },[reviewScope,cacheKey,demo]);
   const generate=async()=>{
     if(!reportReady||generating)return;
     setGenerating(true);setError("");
     try {
       const {money,...serializable}=liveStats;
-      const insights=journalInsights(report.entries,report.source);
+      const insights=journalInsights(analysisEntries,report.source);
       const highlights=([ ["Most profitable QTY",insights.quantities],["Most profitable session",insights.sessions],["Most profitable hour range",insights.hours],["Most profitable strategy",insights.patterns] ] as const).map(([label,groups])=>{
         const best=groups.find(g=>g.net>0);
         return {label,text:best?`${best.label} · ${money(best.net)} · ${best.count} trades${best.sufficient?"":" · small sample"}`:"No positive recorded result."};
       });
       let value:SavedReport={createdAt:Date.now(),stats:serializable,highlights,behaviour:{quickCount:liveBehaviour.quick.size,sessions:liveBehaviour.sessions}};
-      if(isSupabaseConfigured)value=await supabaseRest<SavedReport>("rpc/daily_journal_review",{method:"POST",body:JSON.stringify({p_scope:reviewScope,p_report:value})});
-      setSaved(value);try{localStorage.setItem(cacheKey,JSON.stringify(value));}catch{}
+      if(!demo&&isSupabaseConfigured)value=await supabaseRest<SavedReport>("rpc/daily_journal_review",{method:"POST",body:JSON.stringify({p_scope:reviewScope,p_report:value})});
+      setSaved(value);if(!demo)try{localStorage.setItem(cacheKey,JSON.stringify(value));}catch{}
     }catch{setError("The analysis could not be saved. Please try again when your account connection is available.");}
     finally{setGenerating(false);}
   };
@@ -104,12 +107,14 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
   const [providerStatus, setProviderStatus] = useState<"checking" | "ready" | "unavailable">("checking");
   const enhancementConfigured = providerStatus === "ready";
   const providerChecked = useRef(false);
+  const [accessError,setAccessError]=useState("");
   const [access, setAccess] = useState<"checking" | "allowed" | "denied" | "error">("checking");
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (!open) return;
     setClock(Date.now()); const clockInterval=window.setInterval(()=>setClock(Date.now()),1000*30);
+    if(demo||!isSupabaseConfigured){setAccess(demo||plan==="Elite"||isAdmin?"allowed":"denied");return ()=>window.clearInterval(clockInterval);}
     const controller = new AbortController();
     let checking = false;
     const verify = async () => {
@@ -120,23 +125,23 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
         const params = new URLSearchParams();
         if (accountId) { params.set("accountId", accountId); if (!providerChecked.current) params.set("checkProvider", "1"); }
         const response = await fetch("/api/ai-analysis"+(params.size ? "?" + params : ""), { signal: controller.signal, headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok || typeof data.allowed !== "boolean") throw new Error("Membership check failed.");
+        const data = await response.json().catch(()=>null);
+        if (!response.ok || typeof data?.allowed !== "boolean") throw new Error(data?.error || `Analysis service unavailable (HTTP ${response.status}). Please retry after the deployment is ready.`);
         if (!controller.signal.aborted) {
           setAccess(data.allowed ? "allowed" : "denied");
           if(data.allowed){if (data.providerStatus) { providerChecked.current = true; setProviderStatus(data.providerStatus === "ready" ? "ready" : "unavailable"); } if(data.nextAt)setNextAt(Date.parse(data.nextAt));if(data.result?.analysis)setResult(data.result);}
           if (!data.allowed) { setResult(null); setError(""); }
         }
-      } catch {
-        if (!controller.signal.aborted) setAccess("error");
+      } catch(cause) {
+        if (!controller.signal.aborted){setAccess("error");setAccessError(cause instanceof Error?cause.message:"Could not connect to the analysis service.");}
       } finally { checking = false; }
     };
     void verify();
     const interval = window.setInterval(() => void verify(), 30_000);
     return () => { controller.abort(); window.clearInterval(interval); window.clearInterval(clockInterval); };
-  }, [open,accountId]);
+  }, [open,accountId,demo,plan,isAdmin]);
   const analyze = async () => {
-    if (request.current || access !== "allowed" || !accountId || !aiReady) return;
+    if (demo || request.current || access !== "allowed" || !accountId || !aiReady) return;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true); setError("");
@@ -165,8 +170,9 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
         <div className="flex items-center justify-between gap-3"><h2 id="ai-analysis-title" className="flex items-center gap-2 font-semibold"><BrainCircuit className="size-5 text-primary"/>AI Analysis</h2></div>
         {access === "checking" && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Checking membership…</p>}
         {access === "denied" && <div className="mt-4 rounded-md border border-primary/30 bg-primary/10 p-4"><h3 className="text-sm font-semibold">Upgrade to Elite</h3><p className="mt-1 text-xs text-muted-foreground">AI Analysis is available only with an active Elite Membership.</p>{onUpgrade && <button onClick={() => { close(); onUpgrade(); }} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Upgrade to Elite</button>}</div>}
-        {access === "error" && <p role="alert" className="mt-4 text-sm text-loss">Unable to verify your membership. Please try again shortly.</p>}
+        {access === "error" && <p role="alert" className="mt-4 text-sm text-loss">{accessError}</p>}
         {access === "allowed" && <>
+        {demo&&<p className="mt-3 text-xs text-info">Demo analysis uses the sample journal locally. No AI provider or account data is sent.</p>}
         <p className="mt-3 text-xs text-muted-foreground">{accountLabel ? `Account: ${accountLabel}. Review the selected account across all available dates.` : "Review your manual journal across available dates. AI enhancement requires a synced MT5 account."}</p>
         {report.source === "mt5" && accountId && <p role="status" className="mt-2 text-xs text-muted-foreground">{providerStatus === "checking" ? "Checking AI enhancement connection…" : providerStatus === "ready" ? "AI provider key and model are available. Enhancement runs only when requested." : "AI enhancement is unavailable. Journal insights remain available."}</p>}
         <button disabled={generating || !reportReady || report.loading || (report.source==="mt5"&&!accountId)} onClick={()=>void generate()} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{generating?"Saving…":"Generate Analysis"}</button>{saved&&<p className="mt-2 text-xs text-muted-foreground">Generated {new Date(saved.createdAt).toLocaleString()} · Next report available {new Date(nextIndiaDay(saved.createdAt)).toLocaleString()}</p>}
@@ -184,7 +190,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
           <section className="rounded-lg border border-loss/35 bg-loss/5 p-4"><h3 className="font-semibold text-loss">Negative Points</h3><ul className="mt-2 space-y-1 text-sm">{[...stats.mistakes,...stats.negative].map(x=><li key={x}>• {x}</li>)}{behaviour.quick.size>0&&<li className="text-warning">Quick Trades: {behaviour.quick.size} losing entries within {QUICK_TRADE_MINUTES} minutes of the previous close.</li>}{behaviour.sessions.length>0&&<li className="text-warning">Overtrading Warning: {behaviour.sessions.length} session-days reached 3 trades.</li>}{behaviour.sessions.filter(g=>g.losses>=3).length>0&&<li className="font-semibold text-loss">High losses: {behaviour.sessions.filter(g=>g.losses>=3).length} session-days with 3 or more losing trades.</li>}{!stats.mistakes.length&&!stats.negative.length&&!behaviour.quick.size&&!behaviour.sessions.length&&<li className="text-muted-foreground">No negative patterns identified from the available data.</li>}</ul>{behaviour.sessions.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer">Session warning details</summary><div className="mt-2 space-y-1">{behaviour.sessions.map(g=><p key={g.day+g.session}>{g.day} · {g.session}: {g.trades} trades, <span className={g.losses>=3?"font-semibold text-loss":""}>{g.losses} losses ({stats.money(g.loss)} gross loss)</span></p>)}</div></details>}</section>
           <section className="rounded-lg border-2 border-info/60 bg-info/10 p-4"><h3 className="text-lg font-bold text-info">Improvement Steps</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{behaviour.quick.size>0&&<li>Review rapid entries and record a deliberate pause and confirmation before the next entry.</li>}{behaviour.sessions.length>0&&<li>Review the session after the third entry and compare your actual activity with your planned limit.</li>}{behaviour.sessions.some(g=>g.losses>=3)&&<li>Review the losing entries separately and document which rules or conditions were present.</li>}<li>Review recorded corrections and verify the conditions behind each tagged mistake.</li><li>Compare losing patterns with profitable setups; document what was different.</li><li>Record setup confirmation and planned limits for the next session review.</li></ol></section>
           <details className="rounded-lg border border-border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer text-sm">Data limitations</summary><p className="mt-2">Only available closed trades are included. Missing annotations cannot establish trade intent, discipline or talent. Streaks follow close order; behaviour tags use MT5 entry timestamps or manual journal time. Missing entry timestamps are not guessed. These warnings are journal rules, not proof of mistakes.</p></details>
-          {enhancementConfigured && report.source === "mt5" && accountId ? <div className="flex flex-wrap items-center gap-2"><button disabled={loading || !aiReady} onClick={()=>void analyze()} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{loading&&<LoaderCircle className="size-4 animate-spin"/>}{loading?"Analyzing...":"Enhance with AI"}</button><span className="text-xs text-muted-foreground">Optional: sends up to 200 recent MT5 trades, session and setup labels to OpenRouter, at most once per day (India time).</span></div> : <p className="text-xs text-muted-foreground">AI enhancement requires a configured provider and a synced MT5 account. Journal insights remain available above.</p>}
+          {enhancementConfigured && report.source === "mt5" && accountId ? <div className="flex flex-wrap items-center gap-2"><button disabled={loading || !aiReady} onClick={()=>void analyze()} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{loading&&<LoaderCircle className="size-4 animate-spin"/>}{loading?"Analyzing...":"Enhance with AI"}</button><span className="text-xs text-muted-foreground">Optional: sends up to 200 recent MT5 trades, session and setup labels to OpenRouter, at most once per day (India time).</span></div> : <p className="text-xs text-muted-foreground">{demo?"Sample journal analysis is ready above.":"AI enhancement requires a connected AI provider, an active Elite membership and a synced MT5 account. Journal insights remain available above."}</p>}
           {error && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">{error}</p>}
           {nextAt>clock&&<p className="text-xs text-muted-foreground">Next AI enhancement: {new Date(nextAt).toLocaleString()}</p>}{result && <article className="rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">{result.model} · {result.trades} closed trades</p><div className="whitespace-pre-wrap text-sm leading-relaxed">{result.analysis}</div></article>}
           <p className="text-xs text-muted-foreground">Educational journal review, not investment advice. AI can make mistakes.</p>

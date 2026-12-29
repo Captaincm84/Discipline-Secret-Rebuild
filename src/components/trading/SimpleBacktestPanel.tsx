@@ -38,7 +38,7 @@ export function SimpleBacktestPanel({ symbol, candles, loading = false }: { symb
     } catch (cause) { setResult(null); setRunLabel(""); setError(cause instanceof Error ? cause.message : "Backtest could not run."); }
   }
 
-  return <div className="space-y-4">
+  return <div data-demo-interactive className="space-y-4">
     <section className="rounded-xl border border-border bg-card p-4">
       <h2 className="font-semibold">Historical strategy test · {symbol}</h2>
       <p className="mt-1 text-sm text-muted-foreground">Paper simulation only. Signals use closed candles and enter at the next candle open. Historical results do not predict future performance.</p>
