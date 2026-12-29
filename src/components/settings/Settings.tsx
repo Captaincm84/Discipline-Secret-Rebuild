@@ -1,7 +1,7 @@
 import {NotificationSettings} from "./NotificationSettings";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Bell, BriefcaseBusiness, Check, ChevronRight, CircleHelp, Globe2, Link2, Mail, Save, Settings2, ShieldCheck, UserRound, WalletCards } from "lucide-react";
+import { BriefcaseBusiness, Check, ChevronRight, CircleHelp, Globe2, Link2, Mail, Save, Settings2, ShieldCheck, UserRound, WalletCards } from "lucide-react";
 import { useAccess } from "@/components/access/AccessContext";
 import { LockedFeature } from "@/components/access/LockedFeature";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "@/lib/supabase";
@@ -36,9 +36,7 @@ function readValues(): Values {
     return migrated;
   } catch { return defaults; }
 }
-const tabItems: { label: Tab; icon: typeof UserRound }[] = [
-  { label: "Profile", icon: UserRound }, { label: "Trading & Journal", icon: BriefcaseBusiness }, { label: "Integrations", icon: Link2 }, { label: "Notifications", icon: Bell },
-];
+const tabItems:Tab[]=["Profile","Trading & Journal","Integrations","Notifications"];
 const selectClass = "w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary";
 const textClass = `${selectClass} placeholder:text-muted-foreground/70`;
 
@@ -132,10 +130,10 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
   const saveBar = <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/30 px-4 py-3"><p role="status" aria-live="polite" className="min-h-4 text-xs text-muted-foreground">{message || (isSupabaseConfigured ? "Changes save to your account." : "Your changes are saved locally in this browser.")}</p><button type="submit" disabled={!changed || loadingAccount} className="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"><Save className="size-4"/>{message === "Changes saved." ? <><Check className="size-4"/>Saved</> : "Save Changes"}</button></div>;
 
   const chooseTab=(label:Tab)=>{if (label === "Integrations" && !isAdmin && plan !== "Elite") { setLockedIntegrations(true); return; } setActiveTab(label); setMessage("");};
-  const swipe=useTabSwipe(tabItems.map(t=>t.label),activeTab,chooseTab);
+  const swipe=useTabSwipe(tabItems,activeTab,chooseTab);
   return <div {...swipe} className="tab-swipe-page mx-auto w-full max-w-5xl space-y-4">
-    <div role="tablist" aria-label="Settings sections" className="mobile-tab-group flex w-full gap-2 overflow-x-auto border-b border-border pb-2">
-      {tabItems.map(({ label, icon: Icon }) => <button key={label} role="tab" aria-selected={activeTab === label} onClick={() => chooseTab(label)} className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${activeTab === label ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-alt hover:text-foreground"}`}><Icon className="size-4"/>{label}</button>)}
+    <div role="tablist" aria-label="Settings sections" className="flex w-full min-w-0 flex-nowrap gap-0.5 border-b border-border pb-2 sm:gap-2">
+      {tabItems.map((label) => <button key={label} role="tab" aria-selected={activeTab === label} onClick={() => chooseTab(label)} className={`inline-flex min-w-0 flex-auto items-center justify-center whitespace-nowrap rounded-md px-1.5 py-2 text-[10px] font-medium transition-colors min-[375px]:text-[11px] sm:flex-none sm:px-3 sm:text-sm ${activeTab === label ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-alt hover:text-foreground"}`}>{label}</button>)}
     </div>
 
     {activeTab === "Profile" && <form onSubmit={save} className="space-y-4">
