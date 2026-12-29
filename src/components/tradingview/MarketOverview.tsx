@@ -18,12 +18,29 @@ const analysisSymbols = [
 ] as const;
 function Widget({ widget, symbol }: { widget: typeof widgets[number]; symbol?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if(widget.script!=="events")return;
+    const fit=()=>{
+      const frame=viewportRef.current;
+      if(!frame)return;
+      const visibleHeight=window.visualViewport?.height||window.innerHeight;
+      const top=Math.max(0,frame.getBoundingClientRect().top);
+      frame.style.height=`${Math.max(200,visibleHeight-top-16)}px`;
+    };
+    fit();
+    const observer=new ResizeObserver(fit);
+    if(viewportRef.current?.parentElement)observer.observe(viewportRef.current.parentElement);
+    window.addEventListener("resize",fit);
+    window.visualViewport?.addEventListener("resize",fit);
+    return()=>{observer.disconnect();window.removeEventListener("resize",fit);window.visualViewport?.removeEventListener("resize",fit);};
+  },[widget.script]);
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
     const content = document.createElement("div");
     content.className = "tradingview-widget-container__widget";
-    content.style.cssText = "position:relative;width:100%;flex:1 1 0;min-height:0;overflow:hidden";
+    content.style.cssText = "position:relative;width:100%;height:calc(100% - 24px);min-width:0;min-height:0;overflow:hidden";
     const script = document.createElement("script");
     script.src = "https://s3.tradingview.com/external-embedding/embed-widget-" + widget.script + ".js";
     script.async = true;
@@ -37,7 +54,7 @@ function Widget({ widget, symbol }: { widget: typeof widgets[number]; symbol?: s
     root.replaceChildren(content, credit, script);
     return () => root.replaceChildren();
   }, [widget, symbol]);
-  return <div className="market-widget-viewport bg-[#0b0e11]"><div ref={ref} className="tradingview-widget-container market-widget-frame" /></div>;
+  return <div ref={viewportRef} className="market-widget-viewport min-w-0 bg-[#0b0e11]" aria-label={widget.title}><div ref={ref} className="tradingview-widget-container market-widget-frame" /></div>;
 }
 export function NewsMarketWidget({ kind }: { kind: "stories" | "calendar" }) {
   const widget = kind === "stories" ? widgets[4] : widgets[5];

@@ -173,6 +173,11 @@
   border: 0;
 }
 
+.market-widget-frame .tradingview-widget-container__widget > iframe {
+  position: static;
+  height: 100% !important;
+}
+
 .market-widget-viewport {
   position: relative;
   width: 100%;
@@ -186,8 +191,7 @@
   height: 100% !important;
 }
 
-.market-widget-frame > iframe,
-.market-widget-frame .tradingview-widget-container__widget > iframe {
+.market-widget-frame > iframe {
   position: absolute;
   top: 0;
   left: 0;
@@ -201,6 +205,11 @@
   bottom: 0;
   left: 0;
   height: 24px;
+}
+
+@media(max-width:639px) {
+  .app-header .desktop-account-selector, .app-header .desktop-range-control { display:none; }
+  .mobile-account-selector select { width:auto; max-width:100%; }
 }
 
 /* Horizontally swipe section tabs on small screens. */

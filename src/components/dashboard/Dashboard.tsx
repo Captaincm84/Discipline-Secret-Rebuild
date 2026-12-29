@@ -293,19 +293,9 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const pageGutter = excludedGutterPages.includes(active) ? "p-4 lg:p-6" : "p-4 lg:px-10 xl:px-[72px] lg:py-6";
   const headerGutter = excludedGutterPages.includes(active) ? "lg:px-6" : "lg:px-10 xl:px-[72px]";
 
-  return (
-    <div onPointerDownCapture={unlockTradeAlertSound} onKeyDownCapture={unlockTradeAlertSound} className="flex min-h-screen w-full bg-background text-foreground">
-      <Sidebar accessReady={isAccessReady} plan={plan} isAdmin={isAdmin} active={active} onSelect={selectPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
-      <div className="min-w-0 flex-1">
-        <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
-          <div className="header-leading flex items-center gap-2">
-            <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>
-            <label className="header-demo-toggle flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button>Demo</label>
-            {isPreview && !demo && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
-            {(active === "Dashboard" || active === "Analytics") && journalReport.source === "mt5" && <div className="min-w-0 text-xs"><select aria-label="MT5 account" value={journalReport.selectedAccountId} onChange={e=>journalReport.selectMt5Account(e.target.value)} className="max-w-[155px] truncate rounded-md border border-border bg-card px-2 py-1.5 sm:max-w-[230px]"><option value="">Auto (latest synced)</option>{journalReport.mt5Accounts.map(a=><option value={a.id} key={a.id}>{a.mt5_login} · {a.mt5_server}</option>)}</select></div>}
-          </div>
-          <div className="header-actions flex items-center gap-2"><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{demo?"Demo · Read only":plan}</span>
-            {active === "Dashboard" && <div className="header-range relative" data-dashboard-popup>
+  const showAccountSelector=(active==="Dashboard"||active==="Analytics")&&journalReport.source==="mt5";
+  const accountSelector=<select aria-label="MT5 account" value={journalReport.selectedAccountId} onChange={e=>journalReport.selectMt5Account(e.target.value)} className="max-w-[230px] truncate rounded-md border border-border bg-card px-3 py-1.5 text-xs"><option value="">Auto (latest synced)</option>{journalReport.mt5Accounts.map(a=><option value={a.id} key={a.id}>{a.mt5_login} · {a.mt5_server}</option>)}</select>;
+  const rangePicker=<div className="header-range relative" data-dashboard-popup>
               <button onClick={() => { setRangeOpen(!rangeOpen); setNotifOpen(false); setProfileOpen(false); }}
                 className="flex items-center gap-2 rounded-md border border-input bg-card px-3 py-2 text-sm whitespace-nowrap hover:bg-surface-alt">
                 <Calendar className="size-4" />{ranges.find((r) => r.value === range)!.label}<ChevronDown className="size-4" />
@@ -320,7 +310,21 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                   ))}
                 </div>
               )}
-            </div>}
+            </div>;
+
+  return (
+    <div onPointerDownCapture={unlockTradeAlertSound} onKeyDownCapture={unlockTradeAlertSound} className="flex min-h-screen w-full bg-background text-foreground">
+      <Sidebar accessReady={isAccessReady} plan={plan} isAdmin={isAdmin} active={active} onSelect={selectPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <div className="min-w-0 flex-1">
+        <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
+          <div className="header-leading flex items-center gap-2">
+            <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>
+            <label className="header-demo-toggle flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button>Demo</label>
+            {isPreview && !demo && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
+            {showAccountSelector&&<div className="desktop-account-selector hidden min-w-0 text-xs sm:block">{accountSelector}</div>}
+          </div>
+          <div className="header-actions flex items-center gap-2"><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{demo?"Demo · Read only":plan}</span>
+            {active === "Dashboard" && <div className="desktop-range-control hidden sm:block">{rangePicker}</div>}
             <div className="relative" data-dashboard-popup>
               <button aria-label="Notifications" onClick={() => { setNotifOpen(!notifOpen); setRangeOpen(false); setProfileOpen(false); }}
                 className="relative rounded-full p-2 hover:bg-card">
@@ -360,6 +364,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </div>
           </div>
         </header>
+        {showAccountSelector&&<div className="mobile-account-selector flex justify-center border-b border-border bg-background px-4 py-3 sm:hidden">{accountSelector}</div>}
         {demo&&<p role="status" className="border-b border-primary/25 bg-primary/10 px-4 py-2 text-xs text-info">Demo · October–December 2026 sample data (read only). All member features are unlocked for preview; your account is unchanged.</p>}
 
         {active === "Dashboard" ? (
@@ -377,7 +382,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </div>
           </section>
           <section className="space-y-3">
-          <h2 className="font-semibold">Broker accounts</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Broker accounts</h2><div className="sm:hidden">{rangePicker}</div></div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
             <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
             <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />
