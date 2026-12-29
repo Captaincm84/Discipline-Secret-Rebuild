@@ -1,3 +1,4 @@
+import {useTrackerAccess} from "@/lib/tracker-access";
 import {noticeAccountScope,readAccountNotices,type AccountNotice} from "@/lib/account-notices";
 import {useDemo,DemoBoundary,demoDate} from "@/lib/demo";
 import {isPriorityTradeAlert,playTradeAlertSound,unlockTradeAlertSound} from "@/lib/trade-alerts";
@@ -101,6 +102,7 @@ type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertr
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const {demo,setDemo}=useDemo();
+  const tracker=useTrackerAccess();
   const [active, setActive] = useState<string>("Dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [range, setRange] = useState<Range>("30");
@@ -297,9 +299,10 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
       <div className="min-w-0 flex-1">
         <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
           <div className="header-leading flex items-center gap-2">
-            <label className="flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button>Demo</label>
+            <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>
+            <label className="header-demo-toggle flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button>Demo</label>
             {isPreview && !demo && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
-            <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>{(active === "Dashboard" || active === "Analytics") && journalReport.source === "mt5" && <div className="min-w-0 text-xs"><select aria-label="MT5 account" value={journalReport.selectedAccountId} onChange={e=>journalReport.selectMt5Account(e.target.value)} className="max-w-[155px] truncate rounded-md border border-border bg-card px-2 py-1.5 sm:max-w-[230px]"><option value="">Auto (latest synced)</option>{journalReport.mt5Accounts.map(a=><option value={a.id} key={a.id}>{a.mt5_login} · {a.mt5_server}</option>)}</select></div>}
+            {(active === "Dashboard" || active === "Analytics") && journalReport.source === "mt5" && <div className="min-w-0 text-xs"><select aria-label="MT5 account" value={journalReport.selectedAccountId} onChange={e=>journalReport.selectMt5Account(e.target.value)} className="max-w-[155px] truncate rounded-md border border-border bg-card px-2 py-1.5 sm:max-w-[230px]"><option value="">Auto (latest synced)</option>{journalReport.mt5Accounts.map(a=><option value={a.id} key={a.id}>{a.mt5_login} · {a.mt5_server}</option>)}</select></div>}
           </div>
           <div className="header-actions flex items-center gap-2"><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{demo?"Demo · Read only":plan}</span>
             {active === "Dashboard" && <div className="header-range relative" data-dashboard-popup>
@@ -501,11 +504,11 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               <div className="mt-3">
                 <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={workspace.data.water?.[plannerDate]?.goal || 8} exercise={workspace.data.exercise?.[plannerDate] || 0}/>
               </div>
-              <p className="mt-3 text-xs text-muted-foreground">{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
+              <p className="mt-3 text-xs text-muted-foreground">{!demo&&!tracker.access?.paid&&<button onClick={()=>setActive("Daily Tracker")} className="mb-2 block text-info">{tracker.access?.startedAt&&!tracker.allowed?"5-day free trial ended · View tracker":"Daily Tracker · 5-day free trial"}</button>}{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
               <ul className="mt-2">
                 {shownTasks.slice(0, 3).map((t) => (
                   <li key={t.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 hover:bg-surface-alt/40">
-                    <button disabled={demo} role="checkbox" aria-checked={t.done} aria-label={t.title}
+                    <button disabled={demo||!tracker.allowed} role="checkbox" aria-checked={t.done} aria-label={t.title}
                       onClick={() => workspace.update({ tasks: tasks.map(x => x.id === t.id ? { ...x, done: !x.done } : x) })}>
                       {t.done ? <CheckCircle2 className="size-5 text-profit" /> : <Circle className="size-5 text-muted-foreground" />}
                     </button>

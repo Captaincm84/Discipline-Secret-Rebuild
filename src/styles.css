@@ -503,3 +503,13 @@
 }
 
 .task-time-input:focus, .task-time-input:focus-visible { outline: none !important; box-shadow: none !important; border-color: transparent !important; }
+
+/* A little more of the dashboard fits inside the homepage preview frame. */
+.product-preview[data-preview="dashboard"] .product-preview-screen { width:108.7%; height:108.7%; transform:scale(.92); transform-origin:top left; }
+@media(max-width:640px) {
+ .app-header { grid-template-columns:auto minmax(0,1fr) auto auto; }
+ .app-header .header-leading > button[aria-label="Open menu"] { grid-column:1; grid-row:1; }
+ .app-header .header-demo-toggle { grid-column:2; grid-row:1; justify-self:start; }
+ .app-header [data-dashboard-popup]:has(button[aria-label="Notifications"]) { grid-column:3; grid-row:1; }
+ .app-header [data-dashboard-popup]:has(button[aria-label="Profile"]) { grid-column:4; grid-row:1; }
+}

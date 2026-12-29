@@ -8,7 +8,8 @@ export function createDemoJournal():JournalStoreData {
   const dates=Array.from({length:28},(_,i)=>i+1).filter(day=>![0,6].includes(new Date(2026,month-1,day).getDay())).slice(-12);
   dates.forEach((day,index)=>{
    const date=`2026-${month}-${String(day).padStart(2,"0")}`;
-   const losing=index%6===0;
+   const redWeekday=1+(month*7+3)%5;
+   const losing=new Date(2026,month-1,day).getDay()===redWeekday||index%7===0;
    const profits=losing?[-18,12,-24]:[32+index%4*5,-12-index%3*2,24+index%5*3];
    const rows:JournalTrade[]=profits.map((profit,i)=>{
     const side=i===1?"Sell":"Buy",entry=2630+index*2+i,qty=[.05,.03,.08][i],sign=side==="Buy"?1:-1;

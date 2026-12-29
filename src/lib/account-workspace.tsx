@@ -1,3 +1,5 @@
+import {useTrackerAccess,requestTrackerAccess} from "./tracker-access";
+import {hasTrackerChanges,withoutTrackerChanges} from "./tracker-trial";
 import {useDemo,demoWorkspace} from "./demo";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { isSupabaseConfigured, supabaseAuth, supabaseRest } from "./supabase";
@@ -59,7 +61,8 @@ let writes: Promise<unknown> = Promise.resolve();
 function flush(id: string) {
   const operation = writes.catch(() => {}).then(async () => {
     if (supabaseAuth.readSession()?.user.id !== id) return;
-    const patch = read(id, true);
+    let patch = read(id, true);
+    if(hasTrackerChanges(patch)){const access=await requestTrackerAccess(false);if(!access.allowed)patch=withoutTrackerChanges(patch);}
     if (!Object.keys(patch).length) return;
     const prefs = await settings(id);
     const previous = (prefs.disciplineWorkspace || {}) as Workspace;
@@ -80,6 +83,7 @@ function flush(id: string) {
 type Context = { data: Workspace; update: (patch: Partial<Workspace>) => void };
 const WorkspaceContext = createContext<Context>({ data: {}, update: () => {} });
 function ActualAccountWorkspaceProvider({ children }: { children: ReactNode }) {
+  const tracker=useTrackerAccess();
   const id = supabaseAuth.readSession()?.user.id || "local";
   const [data, setData] = useState<Workspace>(() => read(id));
   const current = useRef(data);
@@ -140,6 +144,8 @@ function ActualAccountWorkspaceProvider({ children }: { children: ReactNode }) {
     return () => { active = false; window.removeEventListener("online", retry); window.removeEventListener("focus", retry); document.removeEventListener("visibilitychange", retry); window.clearInterval(timer); };
   }, [id]);
   const update = (patch: Partial<Workspace>) => {
+    if(hasTrackerChanges(patch)&&!tracker.allowed)patch=withoutTrackerChanges(patch);
+    if(!Object.keys(patch).length)return;
     mutationVersion.current++;
     const next = { ...current.current, ...patch };
     current.current = next; setData(next); write(id, next);

@@ -1,3 +1,5 @@
+import {TrackerAccessProvider} from "@/lib/tracker-access";
+import {DailyTrackerPage} from "@/components/todo/DailyTrackerPage";
 import { DemoProvider } from "@/lib/demo";
 import { AccountWorkspaceProvider } from "@/lib/account-workspace";
 import { TradingSimulatorPage } from "@/components/trading/TradingSimulatorPage";
@@ -12,7 +14,6 @@ import { TradingViewCharts } from "@/components/tradingview/TradingViewCharts";
 
 import { News } from "@/components/news/News";
 import { TaskAlarms } from "@/components/todo/TaskAlarms";
-import { ToDoList } from "@/components/todo/ToDoList";
 import { Membership } from "@/components/membership/Membership";
 import { Tutorials } from "@/components/tutorials/Tutorials";
 import { EBookStore } from "@/components/ebooks/EBookStore";
@@ -27,6 +28,6 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <DemoProvider><AccessProvider><AuthGate><AccountWorkspaceProvider><JournalReportProvider><TaskAlarms/><Dashboard renderPage={(page, navigate) => page === "Papertrading" ? <TradingSimulatorPage /> : page === "AI Analysis" ? <AIAnalysisPage onUpgrade={()=>navigate("Membership")} onOpenJournal={()=>navigate("Journal")} /> : page === "Mind Reset" ? <RelaxingExercise /> : page === "Journal" ? <Journal onNavigate={navigate} /> : page === "Analytics" ? <Analytics onMembership={() => navigate("Membership")} onOpenJournal={() => navigate("Journal")} /> : page === "News" ? <News /> : page === "Charts" ? <TradingViewCharts /> : page === "Daily Tracker" ? <ToDoList /> : page === "Membership" ? <Membership /> : page === "Tutorials" ? <Tutorials /> : page === "E-Book Store" ? <EBookStore /> : page === "Blog" ? <Blog /> : page === "Settings" ? <Settings onNavigate={navigate} /> : page === "Admin Dashboard" ? <AdminPanel /> : <HelpSupport onMembership={() => navigate("Membership")} />} /></JournalReportProvider></AccountWorkspaceProvider></AuthGate></AccessProvider></DemoProvider>
+    <DemoProvider><AccessProvider><TrackerAccessProvider><AuthGate><AccountWorkspaceProvider><JournalReportProvider><TaskAlarms/><Dashboard renderPage={(page, navigate) => page === "Papertrading" ? <TradingSimulatorPage /> : page === "AI Analysis" ? <AIAnalysisPage onUpgrade={()=>navigate("Membership")} onOpenJournal={()=>navigate("Journal")} /> : page === "Mind Reset" ? <RelaxingExercise /> : page === "Journal" ? <Journal onNavigate={navigate} /> : page === "Analytics" ? <Analytics onMembership={() => navigate("Membership")} onOpenJournal={() => navigate("Journal")} /> : page === "News" ? <News /> : page === "Charts" ? <TradingViewCharts /> : page === "Daily Tracker" ? <DailyTrackerPage onUpgrade={()=>navigate("Membership")} onClose={()=>navigate("Dashboard")} /> : page === "Membership" ? <Membership /> : page === "Tutorials" ? <Tutorials /> : page === "E-Book Store" ? <EBookStore /> : page === "Blog" ? <Blog /> : page === "Settings" ? <Settings onNavigate={navigate} /> : page === "Admin Dashboard" ? <AdminPanel /> : <HelpSupport onMembership={() => navigate("Membership")} />} /></JournalReportProvider></AccountWorkspaceProvider></AuthGate></TrackerAccessProvider></AccessProvider></DemoProvider>
   </React.StrictMode>,
 );

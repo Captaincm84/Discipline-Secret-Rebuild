@@ -1,3 +1,4 @@
+import {useTrackerAccess} from "@/lib/tracker-access";
 import {useDemo} from "@/lib/demo";
 import { readTodoTasks } from "@/lib/journal-store";
 import { useEffect } from "react";
@@ -7,8 +8,9 @@ type Reminder = {id:string; title:string; date:string; time?:string; done:boolea
 const firedKey="discipline-secrets.todo-fired.v1";
 export function TaskAlarms() {
   const {demo}=useDemo();
+  const tracker=useTrackerAccess();
   useEffect(()=>{
-    if(demo)return;
+    if(demo||!tracker.allowed)return;
     const check=()=>{
       try {
         const now=new Date();
@@ -27,6 +29,6 @@ export function TaskAlarms() {
     check(); const timer=window.setInterval(check,10000);
     window.addEventListener(TODO_CHANGED_EVENT,check);
     return ()=>{window.clearInterval(timer);window.removeEventListener(TODO_CHANGED_EVENT,check);};
-  },[demo]);
+  },[demo,tracker.allowed]);
   return null;
 }
