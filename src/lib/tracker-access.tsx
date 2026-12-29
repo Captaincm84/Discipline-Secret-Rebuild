@@ -17,24 +17,24 @@ export function TrackerAccessProvider({children}:{children:ReactNode}) {
  const starting=useRef("");
  useEffect(()=>{const changed=()=>setUser(supabaseAuth.readSession()?.user.id||"local");window.addEventListener("discipline-auth-changed",changed);return()=>window.removeEventListener("discipline-auth-changed",changed);},[]);
  const refresh=useCallback(async(start:boolean)=>{
-  if(!start&&starting.current===key)return;
-  if(start)starting.current=key;
+  const shouldStart=start||starting.current===key;
+  if(shouldStart)starting.current=key;
   const attempt=++generation.current;
   try {
    let access:TrackerAccess;
    if(demo)access={...localTrackerAccess(null,true),paid:false,allowed:true};
    else if(isSupabaseConfigured){
     if(user==="local")throw new Error("Sign in to start your 5-day free trial.");
-    access=await requestTrackerAccess(start);
+    access=await requestTrackerAccess(shouldStart);
    } else {
     const storageKey="discipline.tracker-trial.preview:"+user;
     let began=localStorage.getItem(storageKey);
-    if(start&&!began){began=new Date().toISOString();localStorage.setItem(storageKey,began);}
+    if(shouldStart&&!began){began=new Date().toISOString();localStorage.setItem(storageKey,began);}
     access=localTrackerAccess(began,plan!=="Free");
    }
    if(attempt===generation.current){setRecord({key,access,received:Date.now(),error:""});setClock(Date.now());}
   }catch(cause){if(attempt===generation.current)setRecord({key,access:null,received:Date.now(),error:cause instanceof Error?cause.message:"Tracker access could not be checked. Please retry."});}
-  finally{if(start&&starting.current===key)starting.current="";}
+  finally{if(shouldStart&&starting.current===key)starting.current="";}
  },[key,user,demo,plan]);
  useEffect(()=>{
   void refresh(false);

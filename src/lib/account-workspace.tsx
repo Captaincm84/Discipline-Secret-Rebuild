@@ -62,7 +62,10 @@ function flush(id: string) {
   const operation = writes.catch(() => {}).then(async () => {
     if (supabaseAuth.readSession()?.user.id !== id) return;
     let patch = read(id, true);
-    if(hasTrackerChanges(patch)){const access=await requestTrackerAccess(false);if(!access.allowed)patch=withoutTrackerChanges(patch);}
+    if(hasTrackerChanges(patch)){
+      try{const access=await requestTrackerAccess(false);if(!access.allowed)patch=withoutTrackerChanges(patch);}
+      catch{patch=withoutTrackerChanges(patch);} // Keep tracker edits queued; unrelated settings can still sync.
+    }
     if (!Object.keys(patch).length) return;
     const prefs = await settings(id);
     const previous = (prefs.disciplineWorkspace || {}) as Workspace;
