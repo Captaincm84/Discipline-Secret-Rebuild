@@ -1,6 +1,6 @@
 # Demo and journal analysis
 
-The page header Demo switch opens an isolated, read-only sample workspace. The existing 14 journal sample trades are shown on today's date, alongside tracker habits/tasks and a closed paper trade and 5,000 clearly labelled synthetic candles. Switching it off restores the signed-in account and its actual membership. Demo does not activate a membership, save sample data to Supabase, or call the external AI provider. Navigation, chart viewing, local backtest previews and sample journal chat remain available.
+The page header Demo switch opens an isolated, read-only sample workspace. The demo has 108 example closed journal trades across 36 days (12 days each in October, November and December 2026), matching tracker activity, paper fills and 5,000 clearly labelled synthetic candles. Each month includes wins and losses with an overall positive result. December 2026 is selected by default, with December 28 as the demo's reference day. Switching it off restores the signed-in account and its actual membership. Demo does not activate a membership, save sample data to Supabase, or call the external AI provider. Navigation, chart viewing, local backtest previews and sample journal chat remain available.
 
 ## Track Meter
 
@@ -12,13 +12,13 @@ Daily strategy and checkbox habits now live in Daily Tracker. Previously stored 
 
 ## Notifications
 
-Only new, current-day Overtrading and QTY Exceed review alerts automatically open the notification list and beep. Routine task/event notices remain in the list. Existing history does not beep when the page loads. Browser audio becomes available after a user clicks or presses a key; blocked/unavailable audio leaves the visual alert intact.
+Only new, current-day Overtrading and QTY Exceed review alerts automatically open the notification list and beep. Routine task/event notices remain in the list. Notice history, event-reminder preferences and generated trade warnings are scoped to the website user, journal source and selected MT5 account. Old unscoped notification history is not reused. Existing history does not beep when the page loads. Browser audio becomes available after a user clicks or presses a key; blocked/unavailable audio leaves the visual alert intact.
 
 ## AI setup and diagnosis
 
 The AI server previously returned FUNCTION_INVOCATION_FAILED before membership verification. The API now contains its small timestamp conversion helper directly, avoiding the runtime TypeScript import. The UI distinguishes a service/HTTP failure from denied membership and an expired sign-in.
 
-Calculated analysis and journal chat do not require a model API. Production calculated reports require a signed-in account, an active Elite membership, journal records, and the existing daily_journal_review Supabase RPC. Generate Analysis runs only on click, with one saved report per India calendar day. Saved reports remain visible. Demo analysis is calculated locally from the sample journal.
+Calculated analysis and journal chat do not require a model API. Production calculated reports require a signed-in account, an active Elite membership, journal records, and the existing daily_journal_review Supabase RPC. Generate Analysis runs only on click, with one saved report per India calendar day. Saved reports remain visible for their India calendar day. They hide at midnight, when Generate Analysis becomes available again; historical saved data is retained. Demo analysis is calculated locally from the sample journal.
 
 Optional external enhancement requires these Vercel Production environment variables and a new deployment after changes:
 
@@ -32,4 +32,4 @@ The database audit confirmed an active Elite membership and authenticated execut
 
 ## Verification
 
-TypeScript check, production build and all 100 existing/new JavaScript tests passed during this change. Browser checks cover Demo sample values, sample report/chat, journal options, read-only controls, mobile tracker layout and restoring the actual tier.
+TypeScript check, production build and all 104 existing/new JavaScript tests passed during this change. Browser checks cover Demo sample values, sample report/chat, journal options, read-only controls, mobile tracker layout and restoring the actual tier.

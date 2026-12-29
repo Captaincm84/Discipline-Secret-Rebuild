@@ -1,4 +1,5 @@
-import {useDemo,DemoBoundary} from "@/lib/demo";
+import {noticeAccountScope,readAccountNotices,type AccountNotice} from "@/lib/account-notices";
+import {useDemo,DemoBoundary,demoDate} from "@/lib/demo";
 import {isPriorityTradeAlert,playTradeAlertSound,unlockTradeAlertSound} from "@/lib/trade-alerts";
 import { DailyProgress } from "@/components/todo/DailyProgress";
 import { useAccountWorkspace } from "@/lib/account-workspace";
@@ -107,11 +108,17 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [notifOpen, setNotifOpen] = useState(false);
   const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
   const workspace = useAccountWorkspace();
-  const paperSummary = paperAccountSummary(workspace.data.paperLedgers, localDateKey());
+  const journalReport = useJournalReport();
+  const activeNoticeAccount=journalReport.source==="mt5"?(journalReport.selectedAccountId||journalReport.mt5Account?.id||""):"";
+  const notificationScope=noticeAccountScope(supabaseAuth.readSession()?.user.id||"local",journalReport.source,activeNoticeAccount,demo);
+  const noticeAccountReady=journalReport.source==="manual"||Boolean(journalReport.mt5Account&&(!journalReport.selectedAccountId||journalReport.selectedAccountId===journalReport.mt5Account.id));
+  const paperSummary = paperAccountSummary(workspace.data.paperLedgers, demo?demoDate():localDateKey());
   const paperMarks = usePaperMarks(workspace.data.paperLedgers);
   const paperEquity = paperAccountCash(workspace.data.paperLedgers,paperSummary.venue) + paperMarks.positions.filter(p=>p.key.startsWith(paperSummary.venue+":")).reduce((sum,p)=>sum+p.ledger.units*p.mark,0);
-  const eventAlertKey="smm:event-alerts:"+(supabaseAuth.readSession()?.user.id||"local");
-  const [eventAlertsEnabled,setEventAlertsEnabled]=useState(()=>localStorage.getItem(eventAlertKey)==="enabled");
+  const eventAlertKey="smm:account-event-alerts:v2:"+encodeURIComponent(notificationScope);
+  const [alertSettings,setAlertSettings]=useState<Record<string,boolean>>({});
+  const eventAlertsEnabled=alertSettings[eventAlertKey]??(localStorage.getItem(eventAlertKey)==="enabled");
+  const setEventAlertsEnabled=(enabled:boolean)=>setAlertSettings(old=>({...old,[eventAlertKey]:enabled}));
   const [eventAlertMessage,setEventAlertMessage]=useState("");
   const tasks = (workspace.data.tasks || []) as HomeTask[];
   const [journalVersion, setJournalVersion] = useState(0);
@@ -135,46 +142,51 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   useEffect(() => { if (active === "Admin Dashboard" && !isAdmin) setActive("Dashboard"); }, [active, isAdmin]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
-  const journalReport = useJournalReport();
   const sampleDays=Object.entries(readJournalStore().days).filter(([,d])=>d.isSample);
-  const samplePending=!demo&&!sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local");
-  const notices:{id:string;title:string;sub:string;ago:string;tone:string}[]=[];
-  if(samplePending)notices.push({id:"sample",title:"Sample journal",sub:"Example trades appear in analytics until you clear sample data.",ago:"Sample",tone:"text-warning"});
-  const noticeBehaviour=tradingBehaviour(journalReport.entries.filter(entry=>!entry.isSample),journalReport.source);
+  const samplePending=!demo&&journalReport.source==="manual"&&!sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local");
+  const notices:AccountNotice[]=[];
+  if(samplePending)notices.push({scope:notificationScope,id:"sample:"+notificationScope,title:"Sample journal",sub:"Example trades appear in analytics until you clear sample data.",ago:"Sample",tone:"text-warning"});
+  const noticeBehaviour=tradingBehaviour((noticeAccountReady?journalReport.entries:[]).filter(entry=>!entry.isSample),journalReport.source);
   const sampleBehaviour=samplePending?tradingBehaviour(sampleDays.flatMap(([date,d])=>d.rows.filter(isJournalTradeEntered).map(trade=>({date,trade}))),"manual"):{sessions:[],quick:new Set<number>()};
   for(const [scope,groups] of [["account",noticeBehaviour.sessions],["sample",sampleBehaviour.sessions]] as const){
     for(const g of groups){
-      const base=scope+":"+g.day+":"+g.session;
-      notices.push({id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at 3)${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-warning"});
-      if(g.losses>=3)notices.push({id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-loss"});
+      const base=scope+":"+notificationScope+":"+g.day+":"+g.session;
+      notices.push({scope:notificationScope,id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at 3)${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-warning"});
+      if(g.losses>=3)notices.push({scope:notificationScope,id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss${scope==="sample"?" · Sample data":""}`,ago:g.day,tone:"text-loss"});
     }
   }
-  if(!demo)for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id))){notices.push({id:"quantity:"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Review the quantity on this losing trade against your planned limit.`,ago:entry.date,tone:"text-loss"});}
-  const noticeStoreKey=eventAlertKey+":notices";
-  const [triggeredNotices,setTriggeredNotices]=useState<Array<{id:string;title:string;sub:string;ago:string;tone:string}>>(()=>{try{const value=JSON.parse(localStorage.getItem(noticeStoreKey)||"[]");return Array.isArray(value)?value.slice(0,30):[];}catch{return [];}});
-  useEffect(()=>{try{localStorage.setItem(noticeStoreKey,JSON.stringify(triggeredNotices));}catch{}},[triggeredNotices,noticeStoreKey]);
+  if(!demo&&noticeAccountReady)for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id))){notices.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Review the quantity on this losing trade against your planned limit.`,ago:entry.date,tone:"text-loss"});}
+  const noticeStoreKey="smm:account-notices:v2:"+encodeURIComponent(notificationScope);
+  const [noticeCache,setNoticeCache]=useState<Record<string,AccountNotice[]>>({});
+  const loadNotices=()=>{try{return readAccountNotices(localStorage.getItem(noticeStoreKey),notificationScope);}catch{return [];}};
+  const triggeredNotices=noticeCache[notificationScope]??loadNotices();
+  useEffect(()=>{const current=noticeCache[notificationScope];if(!current||demo)return;try{localStorage.setItem(noticeStoreKey,JSON.stringify(current));}catch{}},[noticeCache,noticeStoreKey,notificationScope,demo]);
+  useEffect(()=>{setNotifOpen(false);setEventAlertMessage("");},[notificationScope]);
   if(!demo)notices.unshift(...triggeredNotices);
   const seenNoticeIds=useRef<Set<string>|null>(null);
   const seenNoticeScope=useRef("");
   const currentNoticeIds=notices.map(n=>n.id).join("|");
   useEffect(()=>{
-    const scope=journalReport.source+":"+(journalReport.mt5Account?.id||"manual");
+    const scope=notificationScope;
     if(scope!==seenNoticeScope.current){seenNoticeScope.current=scope;seenNoticeIds.current=null;}
     if(demo){seenNoticeIds.current=null;return;}
-    if(journalReport.loading || journalReport.source==="mt5"&&!journalReport.mt5Account)return;
+    if(journalReport.loading || !noticeAccountReady)return;
     const next=new Set(notices.filter(n=>!n.id.startsWith("sample")&&isPriorityTradeAlert(n.title)&&n.ago===getJournalDayKey(new Date(),journalReport.resetTime)).map(n=>n.id));
     if(seenNoticeIds.current && [...next].some(id=>!seenNoticeIds.current!.has(id))) {setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);playTradeAlertSound();}
     seenNoticeIds.current=next;
-  },[currentNoticeIds,demo,journalReport.loading,journalReport.source,journalReport.mt5Account?.id]);
+  },[currentNoticeIds,demo,journalReport.loading,journalReport.source,journalReport.mt5Account?.id,notificationScope,noticeAccountReady]);
   useEffect(()=>{
-    const receive=(event:Event)=>{const detail=(event as CustomEvent<{id:string;title:string;message:string}>).detail;if(!detail?.id||demo)return;
-      setTriggeredNotices(old=>[{id:detail.id,title:detail.title,sub:detail.message,ago:"Now",tone:"text-warning"},...old.filter(n=>n.id!==detail.id)].slice(0,30));
+    const receive=(event:Event)=>{const detail=(event as CustomEvent<{id:string;title:string;message:string;scope?:string;accountId?:string}>).detail;if(!detail?.id||demo)return;
+      if(detail.scope&&detail.scope!==notificationScope || detail.accountId&&detail.accountId!==activeNoticeAccount)return;
+      if(isPriorityTradeAlert(detail.title)&&!detail.scope&&!detail.accountId)return;
+      const id=notificationScope+":"+detail.id;
+      setNoticeCache(cache=>({...cache,[notificationScope]:[{scope:notificationScope,id,title:detail.title,sub:detail.message,ago:"Now",tone:"text-warning"},...(cache[notificationScope]??loadNotices()).filter(n=>n.id!==id)].slice(0,30)}));
       // The notice-ID effect handles derived warnings; incoming priority events alert here.
       if(isPriorityTradeAlert(detail.title)){setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);playTradeAlertSound();}
     };
     window.addEventListener("discipline-alert",receive);
     return()=>window.removeEventListener("discipline-alert",receive);
-  },[demo]);
+  },[demo,notificationScope,activeNoticeAccount,noticeStoreKey]);
   const unread=notices.filter(n=>!readNotices.has(n.id)).length;
 
   async function toggleEventAlerts() {
@@ -226,7 +238,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     return () => { window.removeEventListener(JOURNAL_CHANGED_EVENT, refresh); window.removeEventListener(TODO_CHANGED_EVENT, refresh); window.removeEventListener("storage", refresh); window.removeEventListener("discipline-go-home", goHome); };
   }, []);
 
-  const todayKey = getJournalDayKey(new Date(), journalReport.resetTime);
+  const todayKey = demo?demoDate():getJournalDayKey(new Date(), journalReport.resetTime);
   const startDate = new Date(`${todayKey}T12:00:00`); startDate.setDate(startDate.getDate() - Number(range) + 1);
   const groupedJournalDays = new Map<string, typeof journalReport.entries>();
   journalReport.entries.forEach((entry) => groupedJournalDays.set(entry.date, [...(groupedJournalDays.get(entry.date) || []), entry]));
@@ -256,7 +268,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     if (date < rangeStart || date > todayKey) return [];
     return [{d:new Date(`${date}T12:00:00`).toLocaleDateString("en-IN",{day:"numeric",month:"short"}),v:runningBalance}];
   });
-  const recentJournalTrades = [...allJournalRows].reverse().slice(0, 5).map((row,index) => ({ id:index+1,date:`${row.date} · ${row.time || ""}`,symbol:row.symbol || "—",type:row.side,entry:row.entry || "—",exit:row.exitPrice || row.exit || "—",qty:row.qty || "—",pnl:Number(row.profit)||0,reason:row.reason || row.exit || "—" }));  const plannerDate = localDateKey();
+  const recentJournalTrades = [...allJournalRows].reverse().slice(0, 5).map((row,index) => ({ id:index+1,date:`${row.date} · ${row.time || ""}`,symbol:row.symbol || "—",type:row.side,entry:row.entry || "—",exit:row.exitPrice || row.exit || "—",qty:row.qty || "—",pnl:Number(row.profit)||0,reason:row.reason || row.exit || "—" }));  const plannerDate = demo?demoDate():localDateKey();
   const shownTasks = tasks.filter((task) => task.date === plannerDate);
   const bestTrade = allJournalRows.length ? allJournalRows.reduce((best, row) => row.profit > best.profit ? row : best) : null;
   const worstTrade = allJournalRows.length ? allJournalRows.reduce((worst, row) => row.profit < worst.profit ? row : worst) : null;
@@ -319,11 +331,12 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                     <button className="text-xs text-primary hover:underline" onClick={() => setReadNotices(new Set(notices.map(n=>n.id)))}>Mark all as read</button>
                   </div>
                   <div className="border-b border-border px-3 py-2">
+                    <p className="mb-2 text-xs font-medium text-info">{demo?"Demo sample":journalReport.source==="manual"?"Manual journal":journalReport.mt5Account?`${journalReport.mt5Account.mt5_login} · ${journalReport.mt5Account.mt5_server}`:"Selected broker account"}</p>
                     <p className="text-xs text-muted-foreground">Reminder for saved high-impact events, 15 minutes before. Works while this site is open.</p>
                     <button disabled={demo} className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50" onClick={()=>void toggleEventAlerts()}>{eventAlertsEnabled?"Turn off event reminders":"Enable event reminders"}</button>
                     {eventAlertMessage && <p role="status" className="mt-2 text-xs text-muted-foreground">{eventAlertMessage}</p>}
                   </div>
-                  {!notices.length&&<p className="p-3 text-xs text-muted-foreground">No notifications.</p>}{notices.map(n => (
+                  {!notices.length&&<p className="p-3 text-xs text-muted-foreground">No notifications for this account.</p>}{notices.map(n => (
                     <div key={n.id} className="flex gap-2 border-b border-border px-3 py-2 last:border-0">
                       <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", !readNotices.has(n.id) ? "bg-primary" : "bg-transparent")} />
                       <div className="min-w-0 flex-1"><p className={cn("text-sm font-medium",n.tone)}>{n.title}</p><p className="text-xs text-muted-foreground">{n.sub}</p></div>
@@ -344,7 +357,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </div>
           </div>
         </header>
-        {demo&&<p role="status" className="border-b border-primary/25 bg-primary/10 px-4 py-2 text-xs text-info">Demo · Read-only sample data. All member features are unlocked for preview; your account is unchanged.</p>}
+        {demo&&<p role="status" className="border-b border-primary/25 bg-primary/10 px-4 py-2 text-xs text-info">Demo · October–December 2026 sample data (read only). All member features are unlocked for preview; your account is unchanged.</p>}
 
         {active === "Dashboard" ? (
         <main key={demo?"demo":"live"} className={`space-y-4 ${pageGutter}`}><DemoBoundary>
@@ -353,7 +366,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               <h2 className="font-semibold">Papertrading P&amp;L</h2>
               <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open <ArrowRight className="inline size-4"/></button>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Kpi icon={Coins} label="Today's P&L" value={fmt(paperSummary.todayPnl)} tone={paperSummary.todayPnl < 0 ? "loss" : paperSummary.todayPnl > 0 ? "profit" : undefined}/>
               <Kpi icon={TrendingUp} label="Total P&L" value={fmt(paperSummary.totalPnl)} tone={paperSummary.totalPnl < 0 ? "loss" : paperSummary.totalPnl > 0 ? "profit" : undefined}/>
               <Kpi icon={ArrowLeftRight} label="Total Trades" value={String(paperSummary.closedTrades)}/>
@@ -365,12 +378,12 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
             <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
             <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />
-            <Kpi icon={BarChart} label="P&L (Overall)" value={journalRows.length ? fmt(journalPnl) : "—"} tone={journalPnl < 0 ? "loss" : journalPnl > 0 ? "profit" : undefined} />
+            <Kpi icon={BarChart} label="P&L (Overall)" value={allJournalRows.length ? fmt(journalPnl) : "—"} tone={journalPnl < 0 ? "loss" : journalPnl > 0 ? "profit" : undefined} />
             <Kpi icon={ArrowLeftRight} label="Trades (Today)" value={String(dailyRows.length)} />
             <Kpi icon={TrendingUp} label="Today's P&L" value={fmt(todayPnl)} tone={todayPnl < 0 ? "loss" : todayPnl > 0 ? "profit" : undefined} />
             <Kpi icon={TrendingUp} label="Profit in %" value={initialBalance && initialBalance > 0 ? `${(journalPnl / initialBalance * 100).toFixed(2)}%` : "—"} tone={journalPnl < 0 ? "loss" : "profit"} />
             <Kpi icon={Sigma} label="Profit Factor" value={profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞"} />
-            <Kpi icon={Trophy} label="Win Rate" value={journalRows.length ? `${(winners.length / allJournalRows.length * 100).toFixed(1)}%` : "—"} tone={journalRows.length ? "profit" : undefined} />
+            <Kpi icon={Trophy} label="Win Rate" value={allJournalRows.length ? `${(winners.length / allJournalRows.length * 100).toFixed(1)}%` : "—"} tone={allJournalRows.length ? "profit" : undefined} />
           </div>
           </section>
 
@@ -379,7 +392,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               <h2 className="flex items-center gap-2 text-base font-semibold">Account Equity <Info className="size-4 text-muted-foreground" /></h2>
               <div className="mt-1 flex flex-wrap items-center gap-3">
                 <span className="text-3xl font-semibold tabular-nums">{formatAccountBalance(currentBalance)}</span>
-                {journalRows.length > 0 && <span className={cn("flex items-center gap-1 rounded px-2 py-0.5 text-sm font-medium", journalPnl < 0 ? "bg-loss/20 text-loss" : "bg-profit/20 text-profit")}>{journalPnl < 0 ? <ArrowDownRight className="size-4"/> : <TrendingUp className="size-4"/>}{fmt(journalPnl)}</span>}
+                {allJournalRows.length > 0 && <span className={cn("flex items-center gap-1 rounded px-2 py-0.5 text-sm font-medium", journalPnl < 0 ? "bg-loss/20 text-loss" : "bg-profit/20 text-profit")}>{journalPnl < 0 ? <ArrowDownRight className="size-4"/> : <TrendingUp className="size-4"/>}{fmt(journalPnl)}</span>}
               </div>
               <div className="mt-2 h-44">
                 <ResponsiveContainer width="100%" height="100%">
@@ -405,7 +418,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                     <PieChart><Pie data={donut} dataKey="v" innerRadius="72%" outerRadius="100%" startAngle={90} endAngle={-270} stroke="none" isAnimationActive={false}>
                       <Cell fill="var(--profit)" /><Cell fill="var(--loss)" /></Pie></PieChart>
                   </ResponsiveContainer>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-2xl font-semibold">{journalRows.length}</span><span className="text-xs text-muted-foreground">Trades</span></div>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-2xl font-semibold">{allJournalRows.length}</span><span className="text-xs text-muted-foreground">Trades</span></div>
                 </div>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between"><span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-profit" />Win Trades</span><b className="text-profit">{winners.length}</b></div>

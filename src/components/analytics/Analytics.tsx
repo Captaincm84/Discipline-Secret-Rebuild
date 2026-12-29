@@ -1,3 +1,4 @@
+import {useDemo,demoDate} from "@/lib/demo";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -82,11 +83,12 @@ function AnalyticsBarTable({ title, first, rows }: { title: string; first: strin
 }
 
 export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () => void; onOpenJournal?: () => void }) {
+  const {demo}=useDemo();
   const report = useJournalReport();
   const [active, setActive] = useState<TabName>("Performance Summary");
   const [month, setMonth] = useState(() => {
     const sample = report.entries.find(entry => entry.isSample);
-    const date = sample && report.entries.every(entry => entry.isSample) ? new Date(sample.date + "T12:00:00") : new Date();
+    const date = demo?new Date(demoDate()+"T12:00:00"):sample && report.entries.every(entry => entry.isSample) ? new Date(sample.date + "T12:00:00") : new Date();
     return new Date(date.getFullYear(), date.getMonth(), 1);
   });
   const [heatYear, setHeatYear] = useState(() => month.getFullYear());
@@ -104,7 +106,7 @@ export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () =
   const firstOfMonth = month.getFullYear() + "-" + String(month.getMonth() + 1).padStart(2, "0") + "-01";
   const lastOfMonth = localDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0));
   const monthRows = allRows.filter((row) => row.date >= firstOfMonth && row.date <= lastOfMonth);
-  const todayRows = allRows.filter((row) => row.date === getJournalDayKey(new Date(), report.resetTime));
+  const todayRows = allRows.filter((row) => row.date === (demo?demoDate():getJournalDayKey(new Date(), report.resetTime)));
   const winners = allRows.filter(({ trade }) => Number(trade.profit) > 0);
   const losers = allRows.filter(({ trade }) => Number(trade.profit) < 0);
   const grossProfit = winners.reduce((sum, row) => sum + Number(row.trade.profit), 0);
@@ -209,7 +211,7 @@ export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () =
 
   const swipe=useTabSwipe(tabs,active,chooseTab);
   return <div {...swipe} className="tab-swipe-page analytics-page space-y-4 lg:px-16 xl:px-24">
-    {report.entries.some(entry => entry.isSample) && <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">Sample trades are included for demonstration. Clear Sample Data in Journal to remove them from analytics.</p>}
+    {report.entries.some(entry => entry.isSample) && <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">{demo?"Demo · 12 sample days each in October, November and December 2026. Your actual records are unchanged.":"Sample trades are included for demonstration. Clear Sample Data in Journal to remove them from analytics."}</p>}
     <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-between">
       <div role="tablist" aria-label="Analytics views" className="mobile-tab-group swipe-tabs basis-full min-w-0 flex-1 border-b border-border sm:basis-auto">
         {tabs.map((tab) => <button key={tab} role="tab" aria-selected={active === tab} onClick={() => chooseTab(tab)} className={cn("shrink-0 border-b-2 px-3 py-2.5 text-center text-[11px] font-medium leading-tight sm:shrink-0 sm:px-5 sm:py-3 sm:text-sm", active === tab ? "border-info text-info" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}

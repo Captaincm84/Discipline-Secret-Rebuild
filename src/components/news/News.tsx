@@ -54,7 +54,7 @@ export function LatestNews() {
   return <div className="mt-2"><p className="text-[11px] text-muted-foreground">{data?.source}{error && " · News refresh unavailable"}</p><ul className="divide-y divide-border">{data?.items.slice(0,4).map(item=><li key={item.url} className="py-2"><a href={item.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:text-info">{item.title}</a><p className="mt-1 text-xs text-muted-foreground">{item.domain}{item.seendate && ` · ${dateLabel(item.seendate)}`}</p></li>)}</ul>{!data?.items.length&&<p className="py-4 text-xs text-muted-foreground">{error?"Market news temporarily unavailable.":"No current stories available."}</p>}</div>;
 }
 
-function ForexNews({ topStories = false }: { topStories?: boolean }) {
+function ForexNews() {
   const [category, setCategory] = useState<Category>("Forex");
   const [range, setRange] = useState<TimeRange>("7 days");
   const [source, setSource] = useState("");
@@ -79,13 +79,12 @@ function ForexNews({ topStories = false }: { topStories?: boolean }) {
   }, [category, range, version]);
   const ordered = useMemo(() => {
     const filtered = items.filter((item) => `${item.title} ${item.domain}`.toLowerCase().includes(query.toLowerCase()) && (priority === "All News" || storyMeta(item.title).priority === priority));
-    const rank = { High: 0, Medium: 1, Low: 2 };
-    return topStories ? [...filtered].sort((a,b) => rank[storyMeta(a.title).priority] - rank[storyMeta(b.title).priority]) : filtered;
-  }, [items, query, priority, topStories]);
+    return filtered;
+  }, [items, query, priority]);
   useEffect(() => setVisible(20), [category, range, query, priority]);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><div className="flex items-center gap-2"><Newspaper className="size-5 text-info"/><h2 className="text-lg font-semibold">{topStories ? "Top Stories" : "Forex News"}</h2></div></div>
+      <div><div className="flex items-center gap-2"><Newspaper className="size-5 text-info"/><h2 className="text-lg font-semibold">Forex News</h2></div></div>
       <label className="relative w-full sm:w-56"><Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search news" aria-label="Search news" className="w-full rounded-md border border-input bg-background py-2 pl-8 pr-3 text-sm outline-none focus:ring-1 focus:ring-primary"/></label>
     </div>
     <div className="news-filters flex flex-wrap items-center justify-between gap-2">
@@ -113,7 +112,7 @@ function ForexNews({ topStories = false }: { topStories?: boolean }) {
 }
 
 export function News() {
-  const tabs = ["Forex News", "Top Stories", "Economic Calendar"] as const;
+  const tabs = ["Forex News", "Economic Calendar"] as const;
   const [selected, setSelected] = useState<typeof tabs[number]>("Forex News");
   const swipe=useTabSwipe(tabs,selected,setSelected);
   return <section className="tab-swipe-page min-w-0 space-y-4 lg:mx-[10%]">
@@ -121,7 +120,7 @@ export function News() {
       {tabs.map(tab => <button key={tab} role="tab" aria-selected={selected === tab} onClick={() => setSelected(tab)} className={cn("shrink-0 border-b-2 px-4 py-3 text-sm font-medium", selected === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}
     </div>
     <div {...swipe} className="news-tab-panel" role="tabpanel" aria-label={selected}>
-      {selected === "Forex News" ? <ForexNews /> : selected === "Top Stories" ? <ForexNews topStories /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind="calendar" /></div>}
+      {selected === "Forex News" ? <ForexNews /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind="calendar" /></div>}
     </div>
   </section>;
 }

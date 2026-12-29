@@ -1,3 +1,4 @@
+import {nextIndiaDay,isCurrentAnalysisDay} from "@/lib/analysis-day";
 import {useDemo} from "@/lib/demo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BrainCircuit, LoaderCircle } from "lucide-react";
@@ -10,8 +11,6 @@ import { JournalChat } from "./JournalChat";
 import { journalInsights } from "@/lib/journal-insights";
 
 type Result = { analysis: string; model: string; trades: number; snapshotAt: string | null; syncedAt: string | null; generatedAt?: string; nextAt?:string };
-const indiaDay=(time:number)=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(time);
-const nextIndiaDay=(time:number)=>(Math.floor((time+19800000)/86400000)+1)*86400000-19800000;
 async function analysisSession() {
   let session = supabaseAuth.readSession();
   if (!session) throw new Error("Sign in to analyze your MT5 data.");
@@ -72,10 +71,11 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
   const [saved,setSaved]=useState<SavedReport|null>(readReport);
   const [clock,setClock]=useState(Date.now());
   const [nextAt,setNextAt]=useState<number>(0);
-  const stats=saved?{...saved.stats,money:liveStats.money}:liveStats;
-  const behaviour=saved?{quick:{size:saved.behaviour.quickCount},sessions:saved.behaviour.sessions}:liveBehaviour;
-  const generated=!!saved;
-  const reportReady=!saved||indiaDay(clock)!==indiaDay(saved.createdAt);
+  const currentSaved=saved&&isCurrentAnalysisDay(saved.createdAt,clock)?saved:null;
+  const stats=currentSaved?{...currentSaved.stats,money:liveStats.money}:liveStats;
+  const behaviour=currentSaved?{quick:{size:currentSaved.behaviour.quickCount},sessions:currentSaved.behaviour.sessions}:liveBehaviour;
+  const generated=!!currentSaved;
+  const reportReady=!currentSaved;
   const aiReady=clock>=nextAt;
   const [generating,setGenerating]=useState(false);
   const reviewScope=report.source==="mt5"?"mt5:"+accountId:"manual";
@@ -104,6 +104,8 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const visibleResult=result&&isCurrentAnalysisDay(result.generatedAt,clock)?result:null;
+  useEffect(()=>{const timer=window.setTimeout(()=>setClock(Date.now()),Math.max(1,nextIndiaDay(clock)-Date.now()+10));return ()=>window.clearTimeout(timer);},[clock]);
   const [providerStatus, setProviderStatus] = useState<"checking" | "ready" | "unavailable">("checking");
   const enhancementConfigured = providerStatus === "ready";
   const providerChecked = useRef(false);
@@ -175,8 +177,8 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
         {demo&&<p className="mt-3 text-xs text-info">Demo analysis uses the sample journal locally. No AI provider or account data is sent.</p>}
         <p className="mt-3 text-xs text-muted-foreground">{accountLabel ? `Account: ${accountLabel}. Review the selected account across all available dates.` : "Review your manual journal across available dates. AI enhancement requires a synced MT5 account."}</p>
         {report.source === "mt5" && accountId && <p role="status" className="mt-2 text-xs text-muted-foreground">{providerStatus === "checking" ? "Checking AI enhancement connection…" : providerStatus === "ready" ? "AI provider key and model are available. Enhancement runs only when requested." : "AI enhancement is unavailable. Journal insights remain available."}</p>}
-        <button disabled={generating || !reportReady || report.loading || (report.source==="mt5"&&!accountId)} onClick={()=>void generate()} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{generating?"Saving…":"Generate Analysis"}</button>{saved&&<p className="mt-2 text-xs text-muted-foreground">Generated {new Date(saved.createdAt).toLocaleString()} · Next report available {new Date(nextIndiaDay(saved.createdAt)).toLocaleString()}</p>}
-        {!generated && result&&<article className="mt-4 rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">Saved AI analysis · {result.generatedAt?new Date(result.generatedAt).toLocaleString():"previous request"}</p><div className="whitespace-pre-wrap text-sm">{result.analysis}</div></article>}
+        <button disabled={generating || !reportReady || report.loading || (report.source==="mt5"&&!accountId)} onClick={()=>void generate()} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{generating?"Saving…":"Generate Analysis"}</button>{currentSaved&&<p className="mt-2 text-xs text-muted-foreground">Generated {new Date(currentSaved.createdAt).toLocaleString()} · Next report available {new Date(nextIndiaDay(currentSaved.createdAt)).toLocaleString()}</p>}
+        {!generated && visibleResult&&<article className="mt-4 rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">Saved AI analysis · {visibleResult.generatedAt?new Date(visibleResult.generatedAt).toLocaleString():"previous request"}</p><div className="whitespace-pre-wrap text-sm">{visibleResult.analysis}</div></article>}
         {error && !generated && <p role="alert" className="mt-3 text-sm text-loss">{error}</p>}
         {generated && <div className="mt-4 space-y-3">
           <p className="text-xs text-warning">Reviewed {stats.count} closed trades across available dates. Calculated journal review.</p>
@@ -186,13 +188,13 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
             ["Average Win / Loss",<><span className="text-profit">{stats.money(stats.avgWin)}</span><span className="text-muted-foreground"> / </span><span className="text-loss">{stats.money(-stats.avgLoss)}</span></>,""],
             ["Maximum Winning Streak",String(stats.maxWin),"text-profit"],["Maximum Losing Streak",String(stats.maxLoss),"text-loss"]
           ].map(([label,value,tone])=><section key={String(label)} className="rounded-lg border border-border bg-background p-3"><p className="text-xs text-muted-foreground">{label}</p><b className={`mt-1 block text-lg tabular-nums ${tone}`}>{value}</b></section>)}</div>
-          <section className="rounded-lg border border-profit/35 bg-profit/5 p-4"><h3 className="font-semibold text-profit">Positive Points</h3><ul className="mt-2 space-y-1.5 text-sm">{(saved?.highlights||stats.positive.map(text=>({label:"Recorded positive point",text}))).map(point=><li key={point.label}><b>{point.label}</b> <span className="text-muted-foreground">{point.text}</span></li>)}</ul></section>
+          <section className="rounded-lg border border-profit/35 bg-profit/5 p-4"><h3 className="font-semibold text-profit">Positive Points</h3><ul className="mt-2 space-y-1.5 text-sm">{(currentSaved?.highlights||stats.positive.map(text=>({label:"Recorded positive point",text}))).map(point=><li key={point.label}><b>{point.label}</b> <span className="text-muted-foreground">{point.text}</span></li>)}</ul></section>
           <section className="rounded-lg border border-loss/35 bg-loss/5 p-4"><h3 className="font-semibold text-loss">Negative Points</h3><ul className="mt-2 space-y-1 text-sm">{[...stats.mistakes,...stats.negative].map(x=><li key={x}>• {x}</li>)}{behaviour.quick.size>0&&<li className="text-warning">Quick Trades: {behaviour.quick.size} losing entries within {QUICK_TRADE_MINUTES} minutes of the previous close.</li>}{behaviour.sessions.length>0&&<li className="text-warning">Overtrading Warning: {behaviour.sessions.length} session-days reached 3 trades.</li>}{behaviour.sessions.filter(g=>g.losses>=3).length>0&&<li className="font-semibold text-loss">High losses: {behaviour.sessions.filter(g=>g.losses>=3).length} session-days with 3 or more losing trades.</li>}{!stats.mistakes.length&&!stats.negative.length&&!behaviour.quick.size&&!behaviour.sessions.length&&<li className="text-muted-foreground">No negative patterns identified from the available data.</li>}</ul>{behaviour.sessions.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer">Session warning details</summary><div className="mt-2 space-y-1">{behaviour.sessions.map(g=><p key={g.day+g.session}>{g.day} · {g.session}: {g.trades} trades, <span className={g.losses>=3?"font-semibold text-loss":""}>{g.losses} losses ({stats.money(g.loss)} gross loss)</span></p>)}</div></details>}</section>
           <section className="rounded-lg border-2 border-info/60 bg-info/10 p-4"><h3 className="text-lg font-bold text-info">Improvement Steps</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{behaviour.quick.size>0&&<li>Review rapid entries and record a deliberate pause and confirmation before the next entry.</li>}{behaviour.sessions.length>0&&<li>Review the session after the third entry and compare your actual activity with your planned limit.</li>}{behaviour.sessions.some(g=>g.losses>=3)&&<li>Review the losing entries separately and document which rules or conditions were present.</li>}<li>Review recorded corrections and verify the conditions behind each tagged mistake.</li><li>Compare losing patterns with profitable setups; document what was different.</li><li>Record setup confirmation and planned limits for the next session review.</li></ol></section>
           <details className="rounded-lg border border-border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer text-sm">Data limitations</summary><p className="mt-2">Only available closed trades are included. Missing annotations cannot establish trade intent, discipline or talent. Streaks follow close order; behaviour tags use MT5 entry timestamps or manual journal time. Missing entry timestamps are not guessed. These warnings are journal rules, not proof of mistakes.</p></details>
           {enhancementConfigured && report.source === "mt5" && accountId ? <div className="flex flex-wrap items-center gap-2"><button disabled={loading || !aiReady} onClick={()=>void analyze()} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{loading&&<LoaderCircle className="size-4 animate-spin"/>}{loading?"Analyzing...":"Enhance with AI"}</button><span className="text-xs text-muted-foreground">Optional: sends up to 200 recent MT5 trades, session and setup labels to OpenRouter, at most once per day (India time).</span></div> : <p className="text-xs text-muted-foreground">{demo?"Sample journal analysis is ready above.":"AI enhancement requires a connected AI provider, an active Elite membership and a synced MT5 account. Journal insights remain available above."}</p>}
           {error && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">{error}</p>}
-          {nextAt>clock&&<p className="text-xs text-muted-foreground">Next AI enhancement: {new Date(nextAt).toLocaleString()}</p>}{result && <article className="rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">{result.model} · {result.trades} closed trades</p><div className="whitespace-pre-wrap text-sm leading-relaxed">{result.analysis}</div></article>}
+          {nextAt>clock&&<p className="text-xs text-muted-foreground">Next AI enhancement: {new Date(nextAt).toLocaleString()}</p>}{visibleResult && <article className="rounded-lg border border-border p-3"><p className="mb-2 text-xs text-muted-foreground">{visibleResult.model} · {visibleResult.trades} closed trades</p><div className="whitespace-pre-wrap text-sm leading-relaxed">{visibleResult.analysis}</div></article>}
           <p className="text-xs text-muted-foreground">Educational journal review, not investment advice. AI can make mistakes.</p>
         </div>}
         </>}

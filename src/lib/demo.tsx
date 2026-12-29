@@ -1,16 +1,29 @@
 import {createContext,useContext,useState,type ReactNode} from "react";
-import {journalSampleDay} from "./journal-sample";
+import {createDemoJournal,DEMO_DATE} from "./demo-data";
 import {createPaperLedger,applyPaperFill} from "./paper-ledger";
 const Context=createContext({demo:false,setDemo:(_value:boolean)=>{}});
 export function DemoProvider({children}:{children:ReactNode}){const[demo,setDemo]=useState(false);return <Context.Provider value={{demo,setDemo}}>{children}</Context.Provider>;}
 export const useDemo=()=>useContext(Context);
-export const demoDate=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
-export function demoJournal(){return {days:{[demoDate()]:journalSampleDay()},samplesCleared:false};}
-export function demoWorkspace(){const date=demoDate();let ledger=createPaperLedger(10000);ledger=applyPaperFill(ledger,{side:"Buy",quantity:.01,price:60000,time:date+"T09:00:00"});ledger=applyPaperFill(ledger,{side:"Sell",quantity:.01,price:60500,time:date+"T09:30:00"});return {dailyStrategies:{[date]:"Liquidity sweep + candle confirmation"},source:"manual" as const,paperLedgers:{"OpenTick:BTCUSDT":ledger},tasks:[{id:"demo-task-1",date,title:"Review trading plan",done:true,priority:"High"},{id:"demo-task-2",date,title:"Take a screen break",done:false,priority:"Medium"}],water:{[date]:{count:5,goal:8}},exercise:{[date]:3},exerciseActivities:{[date]:["Walking","Cycling","Strength"]},habits:[{id:"demo-good",date,title:"Followed Rules",type:"Good"},{id:"demo-bad",date,title:"Excessive Screen Time",type:"Bad"}]};}
+export const demoDate=()=>DEMO_DATE;
+export const demoJournal=createDemoJournal;
+export function demoWorkspace(){
+ const journal=demoJournal(),dates=Object.keys(journal.days);
+ let ledger=createPaperLedger(10000);
+ for(const [index,date] of dates.entries()){
+  const profit=index%6===0?-5:12+index%4;
+  ledger=applyPaperFill(ledger,{side:"Buy",quantity:.01,price:60000,time:date+"T09:00:00"});
+  ledger=applyPaperFill(ledger,{side:"Sell",quantity:.01,price:60000+profit/.01,time:date+"T09:30:00"});
+ }
+ return {dailyStrategies:Object.fromEntries(dates.map(date=>[date,journal.days[date].strategy])),source:"manual" as const,paperLedgers:{"OpenTick:BTCUSDT":ledger},
+ tasks:dates.flatMap((date,index)=>[{id:"demo-plan-"+date,date,title:"Review trading plan",done:true,priority:"High"},{id:"demo-break-"+date,date,title:"Take a screen break",done:index%4!==0,priority:"Medium"}]),
+ water:Object.fromEntries(dates.map(date=>[date,{count:date===DEMO_DATE?8:6,goal:8}])),exercise:Object.fromEntries(dates.map(date=>[date,date===DEMO_DATE?5:3])),exerciseActivities:Object.fromEntries(dates.map(date=>[date,date===DEMO_DATE?["Walking","Cycling","Strength","Stretching","Jumping jacks"]:["Walking","Cycling","Strength"]])),
+ habits:dates.flatMap(date=>["Followed Rules","No Quick Trades","Quantity Control","Exercise","Good Water Intake","Reading","Learning"].map((title,i)=>({id:"demo-habit-"+date+"-"+i,date,title,type:"Good"})))
+ };
+}
 /** View controls remain interactive; demo mutations never reach page handlers. */
 export function DemoBoundary({children}:{children:ReactNode}) {
  const {demo}=useDemo();
- return <div onClickCapture={e=>{
+ return <div className="space-y-5" onClickCapture={e=>{
   if(!demo || (e.target as HTMLElement).closest("[data-demo-interactive]"))return;
   const target=(e.target as HTMLElement).closest("button,a");
   const text=(target?.getAttribute("aria-label")||target?.textContent||"").trim();

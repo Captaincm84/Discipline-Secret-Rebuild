@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wind } from "lucide-react";
-import { BREATH_MS, CYCLE_MS, EXHALE_MS, HOLD_MS, INHALE_MS, MIN_SCALE, ringProgressAt, snapshotAt, type BreathPhase } from "@/lib/breathing";
+import { BREATH_MS, CYCLE_MS, EXHALE_MS, HOLD_MS, INHALE_MS, MIN_SCALE, ringOpacityAt, ringProgressAt, snapshotAt, type BreathPhase } from "@/lib/breathing";
 
 type ExerciseStatus = "idle" | "running" | "paused";
 const phases = [
@@ -47,7 +47,9 @@ export function RelaxingExercise() {
       orbitRef.current.style.transform = `rotate(${Math.min(BREATH_MS, elapsedMs % CYCLE_MS) / BREATH_MS * 360 + 5}deg)`;
     }
     ringProgressAt(elapsedMs).forEach((progress, index) => {
-      ringRefs.current[index]?.setAttribute("stroke-dashoffset", String(segmentLength(index) * (1 - progress)));
+      const ring=ringRefs.current[index];
+      ring?.setAttribute("stroke-dashoffset", String(segmentLength(index) * (1 - progress)));
+      ring?.setAttribute("opacity",String(ringOpacityAt(elapsedMs)));
     });
     return snapshot;
   }, []);
@@ -102,7 +104,7 @@ export function RelaxingExercise() {
     setStatus("idle"); setPhase("ready"); setCountdown(null); setCycle(0);
     if (circleRef.current) circleRef.current.style.transform = `scale(${MIN_SCALE})`;
     if (orbitRef.current) orbitRef.current.style.transform = "rotate(5deg)";
-    ringRefs.current.forEach((ring, index) => ring?.setAttribute("stroke-dashoffset", String(segmentLength(index))));
+    ringRefs.current.forEach((ring, index) => {ring?.setAttribute("stroke-dashoffset", String(segmentLength(index)));ring?.setAttribute("opacity","1");});
   }, []);
 
   useEffect(() => () => {

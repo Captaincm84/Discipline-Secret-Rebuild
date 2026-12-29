@@ -12,6 +12,12 @@ export function ringProgressAt(elapsedMs: number): number[] {
   return [0, INHALE_MS, INHALE_MS + HOLD_MS].map((start, index) =>
     Math.min(1, Math.max(0, (position - start) / [INHALE_MS, HOLD_MS, EXHALE_MS][index])));
 }
+export function ringOpacityAt(elapsedMs:number):number {
+ const position=Math.max(0,elapsedMs)%CYCLE_MS;
+ if(position<BREATH_MS)return 1;
+ const progress=(position-BREATH_MS)/REST_MS;
+ return (1+Math.cos(Math.PI*Math.min(1,progress)))/2;
+}
 export function snapshotAt(elapsedMs: number): BreathSnapshot {
   const elapsed = Math.max(0, elapsedMs), cycle = Math.floor(elapsed / CYCLE_MS) + 1, position = elapsed % CYCLE_MS;
   if (position >= BREATH_MS) return { phase: "rest", countdown: 1, cycle, scale: MIN_SCALE };
