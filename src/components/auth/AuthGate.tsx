@@ -12,7 +12,7 @@ type Mode = "signin" | "signup" | "reset" | "new-password";
 let googleSignInInFlight: Promise<SupabaseSession> | null = null;
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const {demo}=useDemo();
+  const {demo,setDemo}=useDemo();
   const { plan, isAccessReady } = useAccess();
   const [session, setSession] = useState<SupabaseSession | null>(() => isSupabaseConfigured ? supabaseAuth.readSession() : null);
   const [mode, setMode] = useState<Mode>(() => window.location.hash.includes("type=recovery") ? "new-password" : "signin");
@@ -55,7 +55,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let alive = true;
-    const handleAuthChange = () => {const next=supabaseAuth.readSession();setSession(next);if(!next)goHome();};
+    const handleAuthChange = () => {const next=supabaseAuth.readSession();setSession(next);if(!next){setDemo(false);goHome();}};
+    const handleStorage=(event:StorageEvent)=>{if(event.key==="discipline-secrets.supabase-session.v1"||event.key===null)window.dispatchEvent(new Event("discipline-auth-changed"));};
+    window.addEventListener("storage",handleStorage);
     const handlePublicHome=()=>goHome();
     window.addEventListener("discipline-public-home",handlePublicHome);
     const handleOpenAuth = (event: Event) => {
@@ -99,8 +101,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
     }
     const current = supabaseAuth.readSession();
-    if (current?.expires_at && current.expires_at * 1000 < Date.now()) supabaseAuth.refresh(current).then(setSession).catch(() => { supabaseAuth.storeSession(null); setSession(null); window.dispatchEvent(new Event("discipline-auth-changed")); });
-    return () => { alive = false; window.removeEventListener("discipline-auth-changed", handleAuthChange); window.removeEventListener("discipline-open-auth", handleOpenAuth); window.removeEventListener("discipline-public-home",handlePublicHome); };
+    if (current?.expires_at && current.expires_at * 1000 < Date.now()) supabaseAuth.refresh(current).then(next=>{if(alive&&supabaseAuth.readSession()?.access_token===next.access_token)setSession(next);}).catch(() => { if(alive&&supabaseAuth.readSession()?.refresh_token===current.refresh_token){supabaseAuth.storeSession(null);setSession(null);window.dispatchEvent(new Event("discipline-auth-changed"));} });
+    return () => { alive = false; window.removeEventListener("storage",handleStorage); window.removeEventListener("discipline-auth-changed", handleAuthChange); window.removeEventListener("discipline-open-auth", handleOpenAuth); window.removeEventListener("discipline-public-home",handlePublicHome); };
   }, []);
 
   if (!isSupabaseConfigured) return <>{children}{!demo&&<div className="fixed bottom-4 right-4 z-50 max-w-xs rounded-lg border border-warning/30 bg-card p-3 text-xs shadow-xl"><div className="flex items-center gap-2 font-semibold text-warning"><ShieldCheck className="size-4"/>Supabase not connected</div><p className="mt-1 text-muted-foreground">Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env to enable account sign-in and server data.</p></div>}</>;

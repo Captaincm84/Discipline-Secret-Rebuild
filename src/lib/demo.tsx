@@ -1,6 +1,7 @@
 import {createContext,useContext,useState,type ReactNode} from "react";
 import {createDemoJournal,DEMO_DATE} from "./demo-data";
 import {createPaperLedger,applyPaperFill} from "./paper-ledger";
+import {createDemoTracker} from "./demo-tracker";
 const Context=createContext({demo:false,setDemo:(_value:boolean)=>{}});
 export function DemoProvider({children}:{children:ReactNode}){const[demo,setDemo]=useState(false);return <Context.Provider value={{demo,setDemo}}>{children}</Context.Provider>;}
 export const useDemo=()=>useContext(Context);
@@ -15,9 +16,7 @@ export function demoWorkspace(){
   ledger=applyPaperFill(ledger,{side:"Sell",quantity:.01,price:60000+profit/.01,time:date+"T09:30:00"});
  }
  return {dailyStrategies:Object.fromEntries(dates.map(date=>[date,journal.days[date].strategy])),source:"manual" as const,paperLedgers:{"OpenTick:BTCUSDT":ledger},
- tasks:dates.flatMap((date,index)=>[{id:"demo-plan-"+date,date,title:"Review trading plan",done:true,priority:"High"},{id:"demo-break-"+date,date,title:"Take a screen break",done:index%4!==0,priority:"Medium"}]),
- water:Object.fromEntries(dates.map(date=>[date,{count:date===DEMO_DATE?8:6,goal:8}])),exercise:Object.fromEntries(dates.map(date=>[date,date===DEMO_DATE?5:3])),exerciseActivities:Object.fromEntries(dates.map(date=>[date,date===DEMO_DATE?["Walking","Cycling","Strength","Stretching","Jumping jacks"]:["Walking","Cycling","Strength"]])),
- habits:dates.flatMap(date=>["Followed Rules","No Quick Trades","Quantity Control","Exercise","Good Water Intake","Reading","Learning"].map((title,i)=>({id:"demo-habit-"+date+"-"+i,date,title,type:"Good"})))
+ ...createDemoTracker(dates)
  };
 }
 /** View controls remain interactive; demo mutations never reach page handlers. */

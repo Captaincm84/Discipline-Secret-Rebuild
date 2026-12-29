@@ -1,3 +1,4 @@
+import {signOutLocally} from "./local-signout";
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 const SESSION_KEY = "discipline-secrets.supabase-session.v1";
@@ -19,8 +20,9 @@ function storeSession(session: SupabaseSession | null) {
   try { if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session)); else localStorage.removeItem(SESSION_KEY); } catch { /* Auth remains available for the current page session. */ }
 }
 
-async function authRequest<T>(path: string, body?: unknown, token?: string): Promise<T> {
+async function authRequest<T>(path: string, body?: unknown, token?: string, signal?:AbortSignal): Promise<T> {
   const response = await fetch(`${supabaseUrl}/auth/v1${path}`, {
+    signal,
     method: body === undefined ? "GET" : "POST",
     headers: { apikey: supabaseAnonKey, "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -81,8 +83,8 @@ export const supabaseAuth = {
   },
   async signOut() {
     const session = readSession();
-    if (session) await authRequest<void>("/logout", {}, session.access_token);
-    storeSession(null);
+    return signOutLocally(session,()=>storeSession(null),()=>window.dispatchEvent(new Event("discipline-auth-changed")),
+      (current,signal)=>authRequest<void>("/logout?scope=local",{},current.access_token,signal));
   },
   async refresh(session: SupabaseSession) {
     const current = readSession();

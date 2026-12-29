@@ -11,6 +11,8 @@ export function createDemoJournal():JournalStoreData {
    const redWeekday=1+(month*7+3)%5;
    const losing=new Date(2026,month-1,day).getDay()===redWeekday||index%7===0;
    const profits=losing?[-18,12,-24]:[32+index%4*5,-12-index%3*2,24+index%5*3];
+   // The opening demo day models controlled trades; other days retain realistic losses.
+   if(date===DEMO_DATE)profits[1]=14;
    const rows:JournalTrade[]=profits.map((profit,i)=>{
     const side=i===1?"Sell":"Buy",entry=2630+index*2+i,qty=[.05,.03,.08][i],sign=side==="Buy"?1:-1;
     return {id:month*10000+day*10+i,side,symbol:"XAUUSD",time:["09:30 AM","02:00 PM","08:00 PM"][i],exitTime:["10:15 AM","02:45 PM","08:50 PM"][i],
