@@ -1,6 +1,8 @@
 import type { JournalReportEntry } from "./journal-report";
 export const QUICK_TRADE_MINUTES = 10;
-export const LOSS_COOLDOWN_MINUTES = 15;
+export const LOSS_RECOVERY_MINUTES = 5;
+export const OVERTRADING_MINUTES = 15;
+export const OVERTRADING_TRADE_LIMIT = 3;
 export const SESSION_TRADE_LIMIT = 3;
 export const SESSION_LOSS_LIMIT = 3;
 function manualTime(date: string, time: string): number {
@@ -21,25 +23,32 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     return { e, stamp, closed };
   })
     .filter(x => Number.isFinite(x.stamp)).sort((a,b) => a.stamp - b.stamp);
-  const closes = timed.filter(x => Number.isFinite(x.closed) && x.closed >= x.stamp).sort((a,b) => a.closed - b.closed);
-  const quick = new Set<number>(), lossCooldown = new Set<number>(), overtrading = new Set<number>(), qtyExceed = new Set<number>();
-  let closeIndex = 0, previous: typeof closes[number] | undefined;
+  const quick = new Set<number>(), lossRecovery = new Set<number>(), overtrading = new Set<number>(), rapidOvertrading = new Set<number>(), qtyExceed = new Set<number>();
+  const sessionCounts = new Map<string,number>();
   let first = 0;
   for (let i = 0; i < timed.length; i++) {
-    while (closeIndex < closes.length && closes[closeIndex].closed <= timed[i].stamp) {
-      const candidate = closes[closeIndex++];
-      if (candidate.e.trade.id !== timed[i].e.trade.id) previous = candidate;
+    const current = timed[i], previous = timed[i - 1];
+    if (previous) {
+      const entryGap = current.stamp - previous.stamp;
+      if (entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000 && current.e.trade.profit < 0) quick.add(current.e.trade.id);
+      const exitGap = current.stamp - previous.closed;
+      if (Number.isFinite(previous.closed) && previous.closed >= previous.stamp && exitGap >= 0 && exitGap < LOSS_RECOVERY_MINUTES * 60000) lossRecovery.add(current.e.trade.id);
+      const quantity = Number(current.e.trade.qty), previousQuantity = Number(previous.e.trade.qty);
+      if (Number.isFinite(quantity) && Number.isFinite(previousQuantity) && previousQuantity > 0 && quantity > previousQuantity && current.e.trade.profit < 0) qtyExceed.add(current.e.trade.id);
     }
-    if (previous && previous.e.trade.id !== timed[i].e.trade.id) {
-      const gap = timed[i].stamp - previous.closed;
-      if (gap >= 0 && gap <= QUICK_TRADE_MINUTES * 60000 && timed[i].e.trade.profit < 0) quick.add(timed[i].e.trade.id);
-      if (gap >= 0 && gap <= LOSS_COOLDOWN_MINUTES * 60000 && previous.e.trade.profit < 0) lossCooldown.add(timed[i].e.trade.id);
+    while (current.stamp - timed[first].stamp > OVERTRADING_MINUTES * 60000) first++;
+    if (i - first + 1 >= OVERTRADING_TRADE_LIMIT) {
+      rapidOvertrading.add(current.e.trade.id);
+      overtrading.add(current.e.trade.id);
     }
-    while (timed[i].stamp - timed[first].stamp > 60 * 60000) first++;
-    if (i - first + 1 >= 4) overtrading.add(timed[i].e.trade.id);
+    const {session} = current.e.trade;
+    const entryDay = source === "mt5" ? current.e.entryDay : current.e.entryDay || current.e.date;
+    if (entryDay && ["London","New York","Tokyo"].includes(session)) {
+      const key = entryDay + ":" + session, count = (sessionCounts.get(key) || 0) + 1;
+      sessionCounts.set(key,count);
+      if (count >= SESSION_TRADE_LIMIT) overtrading.add(current.e.trade.id);
+    }
   }
-  // The requested quantity review hint is triggered by a realized loss.
-  for (const { trade } of entries) if (trade.profit < 0 && Number(trade.qty) > 0) qtyExceed.add(trade.id);
   const groups = new Map<string, { session: string; day: string; trades: number; losses: number; loss: number; ids: number[] }>();
   for (const e of entries) {
     if (!["London","New York","Tokyo"].includes(e.trade.session)) continue;
@@ -51,5 +60,5 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     groups.set(key, g);
   }
   const sessions = [...groups.values()].filter(g => g.trades >= SESSION_TRADE_LIMIT || g.losses >= SESSION_LOSS_LIMIT).sort((a,b) => b.day.localeCompare(a.day));
-  return { quick, lossCooldown, overtrading, qtyExceed, sessions };
+  return { quick, lossRecovery, overtrading, rapidOvertrading, qtyExceed, sessions };
 }

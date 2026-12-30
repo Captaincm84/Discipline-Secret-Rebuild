@@ -487,7 +487,10 @@
 .journal-side-cell select { min-width:0; width:100%; padding-left:4px; padding-right:4px; }
 .journal-side-cell span { padding-left:4px; padding-right:4px; }
 .analytics-toolbar-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.5rem; }
-@media(min-width:640px) {
+@media(min-width:640px) and (max-width:1279px) {
+  .analytics-toolbar-actions { width:100%; margin-left:0; justify-content:center; flex-wrap:nowrap; }
+}
+@media(min-width:1280px) {
   .analytics-toolbar-actions { margin-left:auto; justify-content:flex-end; }
 }
 

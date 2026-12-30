@@ -156,7 +156,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     candidates.push({scope:notificationScope,id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at 3)`,ago:g.day,tone:"text-warning",at});
     if(g.losses>=3)candidates.push({scope:notificationScope,id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss`,ago:g.day,tone:"text-loss",at});
    }
-   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id)))candidates.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Review the quantity on this losing trade against your planned limit.`,ago:entry.date,tone:"text-loss",at:entryTime(entry)});
+   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.rapidOvertrading.has(e.trade.id)&&!noticeBehaviour.sessions.some(g=>g.ids.includes(e.trade.id))))candidates.push({scope:notificationScope,id:"rapid-overtrading:"+notificationScope+":"+entry.trade.id,title:"Overtrading warning: 15 minutes",sub:`${entry.trade.symbol} · Third or later entry in a rolling 15-minute window.`,ago:entry.date,tone:"text-warning",at:entryTime(entry)});
+   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id)))candidates.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Quantity ${entry.trade.qty} is higher than the previous trade; this trade closed at a loss.`,ago:entry.date,tone:"text-loss",at:entryTime(entry)});
   }
   const noticeStoreKey="smm:account-notices:v2:"+encodeURIComponent(notificationScope);
   const [noticeCache,setNoticeCache]=useState<Record<string,AccountNotice[]>>({});
