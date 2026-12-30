@@ -33,11 +33,11 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     const quantity = Number(current.e.trade.qty);
     if (previous) {
       const entryGap = current.stamp - previous.stamp;
-      const exitGap = current.stamp - previous.closed;
-      const previousQuantity = Number(previous.e.trade.qty);
-      const recovery = Boolean(symbol && symbol === previous.e.trade.symbol?.trim().toUpperCase() && previous.e.trade.profit < 0 && Number.isFinite(quantity) && Number.isFinite(previousQuantity) && previousQuantity > 0 && quantity > previousQuantity && Number.isFinite(previous.closed) && previous.closed >= previous.stamp && exitGap >= 0 && exitGap < LOSS_RECOVERY_MINUTES * 60000);
+      const bothLost = previous.e.trade.profit < 0 && current.e.trade.profit < 0;
+      const previousLoss = Math.abs(previous.e.trade.profit), currentLoss = Math.abs(current.e.trade.profit);
+      const recovery = bothLost && entryGap >= 0 && entryGap < LOSS_RECOVERY_MINUTES * 60000 && currentLoss > previousLoss;
       if (recovery) lossRecovery.add(current.e.trade.id);
-      else if (entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000 && current.e.trade.profit < 0) quick.add(current.e.trade.id);
+      else if (bothLost && entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000 && currentLoss < previousLoss) quick.add(current.e.trade.id);
     }
     if (symbol && Number.isFinite(quantity) && quantity > 0) {
       const prior = quantities.get(symbol);

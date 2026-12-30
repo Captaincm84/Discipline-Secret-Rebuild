@@ -522,3 +522,8 @@
  .app-header [data-dashboard-popup]:has(button[aria-label="Notifications"]) { grid-column:3; grid-row:1; }
  .app-header [data-dashboard-popup]:has(button[aria-label="Profile"]) { grid-column:4; grid-row:1; }
 }
+
+/* Keep adjacent journal times compact while allowing hints to wrap within their cells. */
+.journal-trades-table .journal-time-cell { width:96px; min-width:96px; }
+.journal-time-cell input { min-width:0; }
+.journal-time-cell > span { max-width:100%; overflow-wrap:anywhere; }
