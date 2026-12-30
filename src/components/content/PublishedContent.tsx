@@ -1,3 +1,4 @@
+import { AdminPostDelete } from "./AdminPostControls";
 import { useDemo } from "@/lib/demo";
 import { useEffect, useState } from "react";
 import { ArrowLeft, BookOpen, CirclePlay, ImageIcon } from "lucide-react";
@@ -54,6 +55,7 @@ function PublishedCard({ item, open }: { item: ContentItem; open: () => void }) 
       <p className="line-clamp-3 text-xs leading-5 text-muted-foreground">{item.caption}</p>
       {item.page === "E-Book Store" && <p className="text-sm font-semibold text-info">{item.price ? `₹${item.price.toLocaleString("en-IN")}` : "Free"}</p>}
       <button onClick={open} className="mt-auto inline-flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground"><BookOpen className="size-3.5"/>{contentButton(item)}</button>
+      <AdminPostDelete page={item.page} title={item.title} item={item}/>
     </div>
   </article>;
 }
@@ -63,8 +65,8 @@ function PublishedContentList({ page, search = "", category = "" }: { page: Cont
   useEffect(() => { setSelected(null); }, [page, search, category]);
   useEffect(() => { if (!loading && selected) setSelected(items.find(row=>row.id===selected.id) || null); }, [items, loading]);
   if (selected) return <ContentDetail item={selected} onClose={()=>setSelected(null)}/>;
-  if (error) return <p className="text-xs text-muted-foreground">Published content is temporarily unavailable. <button onClick={reload} className="underline">Reload</button></p>;
-  if (loading) return <p role="status" className="text-xs text-muted-foreground">Loading published content…</p>;
+  if (error && !items.length) return <p className="text-xs text-muted-foreground">Published content is temporarily unavailable. <button onClick={reload} className="underline">Reload</button></p>;
+  if (loading && !items.length) return <p role="status" className="text-xs text-muted-foreground">Loading published content…</p>;
   const filtered = items.filter(item=>(!category || item.category===category) && `${item.title} ${item.subtitle} ${item.caption}`.toLowerCase().includes(search.toLowerCase()));
   if (!filtered.length) return null;
   return <section aria-label={`Published ${page}`} className="space-y-3"><h2 className="text-lg font-semibold">{page === "E-Book Store" ? "E-book catalog" : "Latest publications"}</h2><div className={page === "E-Book Store" ? "grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4 lg:gap-6" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>{filtered.map(item=><PublishedCard key={item.id} item={item} open={()=>setSelected(item)}/>)}</div></section>;

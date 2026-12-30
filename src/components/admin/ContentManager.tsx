@@ -58,7 +58,7 @@ export function ContentManager() {
     finally { setBusy(""); }
   };
   if (preview) return <ContentDetail item={draft} onClose={()=>setPreview(false)} preview/>;
-  return <div className="mx-auto w-full max-w-4xl space-y-4">
+  return <div className="mx-auto w-full space-y-4">
     <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">Content Manager</h2><p className="mt-1 text-xs text-muted-foreground">Choose a page, add your content, then save a draft or publish.</p></div><div className="flex min-w-0 flex-wrap items-center gap-2"><select aria-label="Saved content" disabled={loading || !!busy} value={existing?draft.id:""} onChange={e=>{const item=items.find(row=>row.id===e.target.value);if(item)navigate(()=>reset(page,item));}} className="min-w-0 max-w-48 rounded-md border border-input bg-background px-2 py-2 text-xs"><option value="">{loading?"Loading…":"Edit saved content"}</option>{items.map(item=><option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}</select><button type="button" aria-label="Reload content" disabled={loading || !!busy} onClick={reload} className="rounded-md border border-border p-2 text-muted-foreground disabled:opacity-50"><RefreshCw className="size-3.5"/></button><button disabled={!!busy} onClick={()=>navigate(()=>reset(page))} className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-xs disabled:opacity-50"><Plus className="size-4"/>New item</button></div></div>
       {loadError && <p role="alert" className="mb-4 text-sm text-loss">{loadError}</p>}
