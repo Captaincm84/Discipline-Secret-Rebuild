@@ -11,11 +11,11 @@ import { journalSampleDay as sampleDay, journalSampleTrades as seed } from "@/li
 import { JOURNAL_OPEN_DATE_KEY } from "@/lib/journal-navigation";
 
 const STORAGE_KEY = JOURNAL_STORAGE_KEY;
-const REASON_OPTIONS = ["", "Choch + FVG", "Overbought / Oversold", "LQ Sweep", "Candlestick", "Breakout/ Breakdown", "Pullback", "FIB", "S/R / OB / Level", "EMA B/B"];
+const REASON_OPTIONS = ["", "Choch + FVG", "Overbought / Oversold", "LQ Sweep", "Candlestick", "Breakout/ Breakdown", "Pullback", "FIB", "S/R / OB / Level", "EMA B/B"].sort((a,b)=>a.length-b.length||a.localeCompare(b));
 const FILTERS = ["All trades", "Wins Only", "Losses Only", "Buy Only", "Sell Only", "Overtrading", "Quick Trading", "Qty Exceed", "Target Hit", "Stop Loss Hit", "Manual Exit"] as const;
 type JournalFilter = typeof FILTERS[number];
 const TEMPLATE_DATE = "2026-11-27";
-const CORRECTION_OPTIONS = ["", "Poor Entry", "Range Entry", "SL Illogical", "SL Shifted", "Quick Trade", "Trailing Stop", "FOMO", "Unnecessary", "No Confirmation", "Greed", "QTY Exceed"];
+const CORRECTION_OPTIONS = ["", "Poor Entry", "Range Entry", "SL Illogical", "SL Shifted", "Quick Trade", "Trailing Stop", "FOMO", "Unnecessary", "No Confirmation", "Greed", "QTY Exceed"].sort((a,b)=>a.length-b.length||a.localeCompare(b));
 const correctionAliases: Record<string, string> = {
   "Top Entry": "Poor Entry", "Inbetween Entry": "Poor Entry", "Early Entry": "Poor Entry",
   "In candle Range": "Range Entry", "Short Stoploss": "SL Illogical",

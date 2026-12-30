@@ -11,10 +11,6 @@ function storyMeta(title: string): { priority: Priority; category: string } {
   if (/forex|currency|dollar|euro|yen|exchange rate/i.test(title)) return { priority: "Medium", category: "Forex" };
   return { priority: "Low", category: "Economic Releases" };
 }
-const queryByCategory = { Forex: 'forex' } as const;
-type Category = keyof typeof queryByCategory;
-const timeRanges = { "24 hours": "1d", "7 days": "7d", "30 days": "30d" } as const;
-type TimeRange = keyof typeof timeRanges;
 function dateLabel(value: string) {
   const parsed = new Date(`${value.slice(0,4)}-${value.slice(4,6)}-${value.slice(6,8)}T${value.slice(9,11)}:${value.slice(11,13)}:${value.slice(13,15)}Z`);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
@@ -54,9 +50,7 @@ export function LatestNews() {
   return <div className="mt-2"><p className="text-[11px] text-muted-foreground">{data?.source}{error && " · News refresh unavailable"}</p><ul className="divide-y divide-border">{data?.items.slice(0,4).map(item=><li key={item.url} className="py-2"><a href={item.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:text-info">{item.title}</a><p className="mt-1 text-xs text-muted-foreground">{item.domain}{item.seendate && ` · ${dateLabel(item.seendate)}`}</p></li>)}</ul>{!data?.items.length&&<p className="py-4 text-xs text-muted-foreground">{error?"Market news temporarily unavailable.":"No current stories available."}</p>}</div>;
 }
 
-function ForexNews() {
-  const [category, setCategory] = useState<Category>("Forex");
-  const [range, setRange] = useState<TimeRange>("7 days");
+function MarketNews() {
   const [source, setSource] = useState("");
   const [priority, setPriority] = useState<"All News" | Priority>("All News");
   const [items, setItems] = useState<NewsItem[]>([]);
@@ -70,27 +64,26 @@ function ForexNews() {
     const load = async () => {
       setLoading(true); setError("");
       try {
-        const data = await fetchNews(timeRanges[range]);
+        const data = await fetchNews("7d");
         if (active) { setSource(data.source); setItems(data.items); }
       } catch (cause) { if (active) setError(cause instanceof Error ? cause.message : "Could not load market news."); }
       finally { if (active) setLoading(false); }
     };
     void load(); return () => { active = false; };
-  }, [category, range, version]);
+  }, [version]);
   const ordered = useMemo(() => {
     const filtered = items.filter((item) => `${item.title} ${item.domain}`.toLowerCase().includes(query.toLowerCase()) && (priority === "All News" || storyMeta(item.title).priority === priority));
     return filtered;
   }, [items, query, priority]);
-  useEffect(() => setVisible(20), [category, range, query, priority]);
+  useEffect(() => setVisible(20), [query, priority]);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><div className="flex items-center gap-2"><Newspaper className="size-5 text-info"/><h2 className="text-lg font-semibold">Forex News</h2></div></div>
+      <div><div className="flex items-center gap-2"><Newspaper className="size-5 text-info"/><h2 className="text-lg font-semibold">Market News</h2></div></div>
       <label className="relative w-full sm:w-56"><Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search news" aria-label="Search news" className="w-full rounded-md border border-input bg-background py-2 pl-8 pr-3 text-sm outline-none focus:ring-1 focus:ring-primary"/></label>
     </div>
-    <div className="news-filters flex flex-wrap items-center justify-between gap-2">
-      <div className="news-priority-row flex items-center gap-2"><button onClick={()=>setPriority("All News")} className={cn("shrink-0 rounded-md border px-3 py-1.5 text-xs font-medium",priority==="All News"?"border-primary bg-primary text-primary-foreground":"border-border text-muted-foreground")}>All News</button><div className="flex items-center gap-2">{(["High", "Medium", "Low"] as const).map(value => <button key={value} onClick={() => setPriority(value)} className={cn("rounded-md border px-3 py-1.5 text-xs font-medium", priority === value ? "border-primary bg-primary text-primary-foreground" : value === "High" ? "border-loss/50 text-loss" : value === "Medium" ? "border-warning/50 text-warning" : value === "Low" ? "border-profit/50 text-profit" : "border-border text-muted-foreground")}>{value}</button>)}</div></div>
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="News market filter">{(Object.keys(queryByCategory) as Category[]).map((value) => <button key={value} role="tab" aria-selected={category === value} onClick={() => setCategory(value)} className={cn("rounded-md border px-3 py-1.5 text-xs font-medium", category === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-surface-alt")}>{value}</button>)}</div>
-      <div className="news-range-controls flex items-center gap-2"><span className="whitespace-nowrap text-[11px] text-muted-foreground">{ordered.length} stories</span><select aria-label="News time range" value={range} onChange={(event)=>setRange(event.target.value as TimeRange)} className="rounded-md border border-border bg-card px-2 py-1.5 text-xs">{Object.keys(timeRanges).map((value)=><option key={value}>{value}</option>)}</select><button onClick={()=>setVersion((value)=>value+1)} disabled={loading} aria-label="Refresh news" className="rounded-md border border-border p-2 hover:bg-surface-alt disabled:opacity-50"><RefreshCw className={cn("size-4",loading&&"animate-spin")}/></button></div>
+    <div className="news-filters flex flex-nowrap items-center gap-1.5" role="group" aria-label="News priority filters">
+      {(["All News", "High", "Medium", "Low"] as const).map(value=><button key={value} onClick={()=>setPriority(value)} aria-pressed={priority===value} className={cn("shrink-0 whitespace-nowrap rounded-md border px-2 py-2 text-[11px] font-medium sm:px-3 sm:text-xs",priority===value?"border-primary bg-primary text-primary-foreground":value==="High"?"border-loss/50 text-loss":value==="Medium"?"border-warning/50 text-warning":value==="Low"?"border-profit/50 text-profit":"border-border text-muted-foreground")}>{value}</button>)}
+      <button onClick={()=>setVersion(value=>value+1)} disabled={loading} aria-label="Refresh news" className="ml-auto shrink-0 rounded-md border border-border p-2 hover:bg-surface-alt disabled:opacity-50"><RefreshCw className={cn("size-4",loading&&"animate-spin")}/></button>
     </div>
     {error && <p role="alert" className="rounded-md border border-loss/30 bg-loss/10 p-3 text-xs text-loss">{error} Try Refresh in a moment.</p>}
     <div className="space-y-2.5">
@@ -107,20 +100,20 @@ function ForexNews() {
       {loading && <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Loading headlines…</div>}
       {!loading && !error && !ordered.length && <p className="p-8 text-center text-sm text-muted-foreground">No stories match this filter.</p>}
     </div>
-    <p className="text-[11px] text-muted-foreground">When the headline provider is unavailable, official economic releases are shown. Release dates may extend beyond the selected range.</p>
+    <p className="text-[11px] text-muted-foreground">When the headline provider is unavailable, official economic releases are shown. Release dates may extend beyond the last seven days.</p>
   </div>;
 }
 
 export function News() {
-  const tabs = ["Forex News", "Economic Calendar"] as const;
-  const [selected, setSelected] = useState<typeof tabs[number]>("Forex News");
+  const tabs = ["News", "Economic Calendar"] as const;
+  const [selected, setSelected] = useState<typeof tabs[number]>("News");
   const swipe=useTabSwipe(tabs,selected,setSelected);
   return <section className="tab-swipe-page min-w-0 space-y-4 lg:mx-[10%]">
     <div role="tablist" aria-label="News sections" className="mobile-tab-group swipe-tabs rounded-md border border-border bg-card">
       {tabs.map(tab => <button key={tab} role="tab" aria-selected={selected === tab} onClick={() => setSelected(tab)} className={cn("shrink-0 border-b-2 px-4 py-3 text-sm font-medium", selected === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}
     </div>
     <div {...swipe} className="news-tab-panel" role="tabpanel" aria-label={selected}>
-      {selected === "Forex News" ? <ForexNews /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind="calendar" /></div>}
+      {selected === "News" ? <MarketNews /> : <div className="overflow-hidden rounded-lg border border-border"><NewsMarketWidget kind="calendar" /></div>}
     </div>
   </section>;
 }
