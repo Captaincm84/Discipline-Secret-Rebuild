@@ -25,16 +25,24 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     .filter(x => Number.isFinite(x.stamp)).sort((a,b) => a.stamp - b.stamp);
   const quick = new Set<number>(), lossRecovery = new Set<number>(), overtrading = new Set<number>(), rapidOvertrading = new Set<number>(), qtyExceed = new Set<number>();
   const sessionCounts = new Map<string,number>();
+  const quantities = new Map<string,{smallest:number;previous:number}>();
   let first = 0;
   for (let i = 0; i < timed.length; i++) {
     const current = timed[i], previous = timed[i - 1];
+    const symbol = current.e.trade.symbol?.trim().toUpperCase();
+    const quantity = Number(current.e.trade.qty);
     if (previous) {
       const entryGap = current.stamp - previous.stamp;
-      if (entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000 && current.e.trade.profit < 0) quick.add(current.e.trade.id);
       const exitGap = current.stamp - previous.closed;
-      if (Number.isFinite(previous.closed) && previous.closed >= previous.stamp && exitGap >= 0 && exitGap < LOSS_RECOVERY_MINUTES * 60000) lossRecovery.add(current.e.trade.id);
-      const quantity = Number(current.e.trade.qty), previousQuantity = Number(previous.e.trade.qty);
-      if (Number.isFinite(quantity) && Number.isFinite(previousQuantity) && previousQuantity > 0 && quantity > previousQuantity && current.e.trade.profit < 0) qtyExceed.add(current.e.trade.id);
+      const previousQuantity = Number(previous.e.trade.qty);
+      const recovery = Boolean(symbol && symbol === previous.e.trade.symbol?.trim().toUpperCase() && previous.e.trade.profit < 0 && Number.isFinite(quantity) && Number.isFinite(previousQuantity) && previousQuantity > 0 && quantity > previousQuantity && Number.isFinite(previous.closed) && previous.closed >= previous.stamp && exitGap >= 0 && exitGap < LOSS_RECOVERY_MINUTES * 60000);
+      if (recovery) lossRecovery.add(current.e.trade.id);
+      else if (entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000 && current.e.trade.profit < 0) quick.add(current.e.trade.id);
+    }
+    if (symbol && Number.isFinite(quantity) && quantity > 0) {
+      const prior = quantities.get(symbol);
+      if (prior && current.e.trade.profit < 0 && (quantity > prior.smallest || quantity > prior.previous)) qtyExceed.add(current.e.trade.id);
+      quantities.set(symbol,{smallest:Math.min(prior?.smallest ?? quantity,quantity),previous:quantity});
     }
     while (current.stamp - timed[first].stamp > OVERTRADING_MINUTES * 60000) first++;
     if (i - first + 1 >= OVERTRADING_TRADE_LIMIT) {
