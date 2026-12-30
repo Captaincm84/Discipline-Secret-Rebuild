@@ -5,7 +5,7 @@ export type ContentItem = {
   id: string; page: ContentPage; title: string; subtitle: string; caption: string;
   body: string; category: string; media_type: "image" | "video";
   cover_path: string; media_path: string; document_path: string;
-  price: number; checkout_url: string; status: ContentStatus;
+  price: number; checkout_url: string; button_label: string; status: ContentStatus;
   created_at: string; updated_at: string;
 };
 export type ContentFiles = { cover?: File; media?: File; document?: File };
@@ -17,9 +17,10 @@ export const contentCategories: Record<ContentPage, string[]> = {
 export function blankContent(page: ContentPage): ContentItem {
   return { id: crypto.randomUUID(), page, title: "", subtitle: "", caption: "", body: "",
     category: contentCategories[page][0], media_type: "image", cover_path: "", media_path: "",
-    document_path: "", price: 0, checkout_url: "", status: "draft", created_at: "", updated_at: "" };
+    document_path: "", price: 0, checkout_url: "", button_label: "", status: "draft", created_at: "", updated_at: "" };
 }
-export function contentButton(item: Pick<ContentItem, "page" | "media_type" | "price">) {
+export function contentButton(item: Pick<ContentItem, "page" | "media_type" | "price"> & {button_label?: string}) {
+  if (item.button_label?.trim()) return item.button_label.trim();
   if (item.page === "Blog") return "Read article";
   if (item.page === "Tutorials") return item.media_type === "video" ? "Watch tutorial" : "View tutorial";
   return item.price > 0 ? "Buy e-book" : "Download e-book";
@@ -34,6 +35,7 @@ export function contentFileError(file: Pick<File,"type"|"size">, kind: keyof Con
 export function contentError(item: ContentItem, files: ContentFiles = {}, publishing = false) {
   if (!CONTENT_PAGES.includes(item.page)) return "Choose a page.";
   if (!item.title.trim()) return "Enter a title.";
+  if ((item.button_label || "").length > 60) return "Keep the page button text under 61 characters.";
   if (item.title.trim().length > 200 || item.subtitle.length > 200 || item.caption.length > 1000 || item.body.length > 100000) return "Some text is too long. Please shorten it.";
   if (!Number.isFinite(item.price) || item.price < 0 || item.price > 1000000) return "Enter a price between 0 and 1,000,000 INR.";
   if (item.page !== "E-Book Store" && item.price !== 0) return "Only e-books can have a price.";

@@ -42,3 +42,9 @@ test('file type and size limits reject unsupported and empty uploads',()=>{
   assert.match(contentFileError({type:'image/png',size:0},'cover'),/1 byte/);
   assert.equal(contentFileError({type:'video/webm',size:1024},'media'),'');
 });
+
+test('custom page button text overrides defaults and validates its length',()=>{
+  assert.equal(contentButton({...ready('Blog'),button_label:'  Read more  '}),'Read more');
+  assert.equal(contentButton({...ready('Tutorials'),media_type:'video',button_label:''}),'Watch tutorial');
+  assert.match(contentError({...ready('Blog'),button_label:'x'.repeat(61)}),/button text/);
+});

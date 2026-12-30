@@ -69,7 +69,7 @@ export function AdminPanel() {
   const chooseSection=(tab:Section)=>{setSection(tab);setSaved("");};
   const swipe=useTabSwipe(tabs,section,chooseSection);
   if (!isAdmin) return null;
-  return <div {...swipe} className="tab-swipe-page space-y-4">
+  return <div {...swipe} className="tab-swipe-page mx-auto w-full max-w-5xl space-y-4">
     <div className="flex items-start gap-2.5"><span className="mt-0.5 flex size-9 items-center justify-center rounded-lg bg-info/10 text-info"><ShieldCheck className="size-5"/></span><div><h2 className="text-lg font-semibold">Admin Dashboard</h2><p className="text-xs text-muted-foreground">Manage memberships and publish learning content.</p></div></div>
     <div role="tablist" aria-label="Admin sections" className="mobile-tab-group mobile-tab-four flex gap-2 overflow-x-auto border-b border-border pb-2">{tabs.map((tab)=><button key={tab} role="tab" aria-selected={section===tab} onClick={()=>chooseSection(tab)} className={`shrink-0 rounded-md px-3 py-2 text-sm ${section===tab?"bg-primary text-primary-foreground":"text-muted-foreground hover:bg-surface-alt"}`}>{tab}</button>)}</div>
     {section === "Overview" && <AdminOverview onMemberships={() => setSection("Memberships")} />}
