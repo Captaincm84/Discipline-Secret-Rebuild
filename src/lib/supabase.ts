@@ -114,7 +114,7 @@ export async function supabaseRest<T>(table: string, init: RequestInit = {}): Pr
   return result as T;
 }
 
-export async function supabaseUpload(bucket: "profile-media" | "journal-attachments", file: File, folder: string) {
+export async function supabaseUpload(bucket: "profile-media" | "journal-attachments" | "cms-media", file: File, folder: string) {
   if (!isSupabaseConfigured) throw new Error("Supabase is not configured.");
   let session = readSession();
   if (!session) throw new Error("Sign in to upload a file.");
@@ -144,4 +144,21 @@ export async function supabaseFunction<T>(functionName: string, body: unknown): 
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || result.message || "Server request failed.");
   return result as T;
+}
+
+// Private CMS assets are authorized by the same signed-in account and Storage RLS.
+export async function supabaseContentUrl(path: string, download = false) {
+  let session = readSession();
+  if (!session) throw new Error("Sign in to view this content.");
+  if (session.expires_at && session.expires_at * 1000 < Date.now() + 60_000) session = await supabaseAuth.refresh(session);
+  const response = await fetch(`${supabaseUrl}/storage/v1/object/sign/cms-media/${path.split("/").map(encodeURIComponent).join("/")}`, {
+    method: "POST",
+    headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ expiresIn: 900 }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.signedURL) throw new Error(result.message || "This file is not available. Try again shortly.");
+  const url = new URL(`${supabaseUrl}/storage/v1/${String(result.signedURL).replace(/^\/+/, "")}`);
+  if (download) url.searchParams.set("download", "ebook.pdf");
+  return url.href;
 }
