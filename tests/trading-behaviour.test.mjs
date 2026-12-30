@@ -13,7 +13,7 @@ test("Quick Trade requires an entry gap under ten minutes and a smaller consecut
   }
 });
 
-test("Possible Loss Recovery compares entry times under five minutes and larger loss, without exit or quantity requirements", () => {
+test("Loss Recovery compares entry times under five minutes and larger loss, without exit or quantity requirements", () => {
   const previous=manual(1,"10:00","",-5,"0.2");
   const current=manual(2,"10:04:59","",-10,"0.1");
   const result=tradingBehaviour([previous,current],"manual");
