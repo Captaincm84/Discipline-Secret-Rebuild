@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-navigation";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, LoaderCircle, Newspaper, RefreshCw, Search } from "lucide-react";
@@ -106,7 +107,7 @@ function MarketNews() {
 
 export function News() {
   const tabs = ["News", "Economic Calendar"] as const;
-  const [selected, setSelected] = useState<typeof tabs[number]>("News");
+  const [selected, setSelected] = usePageTab<typeof tabs[number]>("News",tabs,"News");
   const swipe=useTabSwipe(tabs,selected,setSelected);
   return <section className="tab-swipe-page min-w-0 space-y-4 lg:mx-[10%]">
     <div role="tablist" aria-label="News sections" className="mobile-tab-group swipe-tabs rounded-md border border-border bg-card">

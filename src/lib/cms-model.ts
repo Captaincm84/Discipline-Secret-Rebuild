@@ -3,7 +3,7 @@ export type ContentPage = typeof CONTENT_PAGES[number];
 export type ContentStatus = "draft" | "published" | "archived";
 export type ContentItem = {
   id: string; page: ContentPage; title: string; subtitle: string; caption: string;
-  body: string; category: string; media_type: "image" | "video";
+  body: string; category: string; placement: "start" | "end"; media_type: "image" | "video";
   cover_path: string; media_path: string; document_path: string;
   price: number; checkout_url: string; button_label: string; status: ContentStatus;
   created_at: string; updated_at: string;
@@ -16,7 +16,7 @@ export const contentCategories: Record<ContentPage, string[]> = {
 };
 export function blankContent(page: ContentPage): ContentItem {
   return { id: crypto.randomUUID(), page, title: "", subtitle: "", caption: "", body: "",
-    category: contentCategories[page][0], media_type: "image", cover_path: "", media_path: "",
+    category: contentCategories[page][0], placement: "start", media_type: "image", cover_path: "", media_path: "",
     document_path: "", price: 0, checkout_url: "", button_label: "", status: "draft", created_at: "", updated_at: "" };
 }
 export function contentButton(item: Pick<ContentItem, "page" | "media_type" | "price"> & {button_label?: string}) {
@@ -35,6 +35,7 @@ export function contentFileError(file: Pick<File,"type"|"size">, kind: keyof Con
 export function contentError(item: ContentItem, files: ContentFiles = {}, publishing = false) {
   if (!CONTENT_PAGES.includes(item.page)) return "Choose a page.";
   if (!item.title.trim()) return "Enter a title.";
+  if (item.placement && !["start","end"].includes(item.placement)) return "Choose At start or At End.";
   if ((item.button_label || "").length > 60) return "Keep the page button text under 61 characters.";
   if (item.title.trim().length > 200 || item.subtitle.length > 200 || item.caption.length > 1000 || item.body.length > 100000) return "Some text is too long. Please shorten it.";
   if (!Number.isFinite(item.price) || item.price < 0 || item.price > 1000000) return "Enter a price between 0 and 1,000,000 INR.";
@@ -52,4 +53,11 @@ export function contentError(item: ContentItem, files: ContentFiles = {}, publis
     if (item.page === "E-Book Store" && item.price === 0 && !item.document_path && !files.document) return "Upload the PDF for this free e-book.";
   }
   return "";
+}
+
+export function positionedContent(items:ContentItem[],position:"start"|"end"){
+  return items.filter(item=>(item.placement||"start")===position).sort((a,b)=>{
+    const order=(a.updated_at||a.created_at).localeCompare(b.updated_at||b.created_at)||a.id.localeCompare(b.id);
+    return position==="start"?-order:order;
+  });
 }

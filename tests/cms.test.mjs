@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blankContent, contentButton, contentError, contentFileError } from '../src/lib/cms-model.ts';
+import { blankContent, contentButton, contentError, contentFileError, positionedContent } from '../src/lib/cms-model.ts';
 
 const ready = page => ({...blankContent(page),title:'A useful lesson',caption:'A short introduction.',cover_path:'admin/cover.png',body:'Full article text.'});
 test('page selection assigns the matching call to action',()=>{
@@ -47,4 +47,14 @@ test('custom page button text overrides defaults and validates its length',()=>{
   assert.equal(contentButton({...ready('Blog'),button_label:'  Read more  '}),'Read more');
   assert.equal(contentButton({...ready('Tutorials'),media_type:'video',button_label:''}),'Watch tutorial');
   assert.match(contentError({...ready('Blog'),button_label:'x'.repeat(61)}),/button text/);
+});
+test('post order separates start/end groups and puts newly saved end posts last',()=>{
+  const items=[{...ready('Blog'),id:'a',placement:'end',updated_at:'2026-12-01'},
+    {...ready('Blog'),id:'b',placement:'start',updated_at:'2026-12-02'},
+    {...ready('Blog'),id:'c',placement:'end',updated_at:'2026-12-03'},
+    {...ready('Blog'),id:'d',placement:'start',updated_at:'2026-12-04'}];
+  assert.deepEqual(positionedContent(items,'start').map(item=>item.id),['d','b']);
+  assert.deepEqual(positionedContent(items,'end').map(item=>item.id),['a','c']);
+  assert.equal(items[0].id,'a');
+  assert.match(contentError({...ready('Blog'),placement:'middle'}),/At start/);
 });

@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-navigation";
 import {useDemo,demoDate} from "@/lib/demo";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -85,7 +86,7 @@ function AnalyticsBarTable({ title, first, rows }: { title: string; first: strin
 export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () => void; onOpenJournal?: () => void }) {
   const {demo}=useDemo();
   const report = useJournalReport();
-  const [active, setActive] = useState<TabName>("Performance Summary");
+  const [active, setActive] = usePageTab<TabName>("Analytics",tabs,"Performance Summary");
   const [month, setMonth] = useState(() => {
     const sample = report.entries.find(entry => entry.isSample);
     const date = demo?new Date(demoDate()+"T12:00:00"):sample && report.entries.every(entry => entry.isSample) ? new Date(sample.date + "T12:00:00") : new Date();
@@ -95,7 +96,8 @@ export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () =
   const [sessionPage, setSessionPage] = useState(0);
   const [locked, setLocked] = useState<TabName | null>(null);
   const [lockedExport, setLockedExport] = useState(false);
-  const { isAdmin, plan } = useAccess();
+  const { isAdmin, plan, isAccessReady } = useAccess();
+  useEffect(()=>{if(isAccessReady&&!isAdmin&&plan==="Free"&&active!=="Performance Summary"){setLocked(active);setActive("Performance Summary");}},[active,isAdmin,plan,isAccessReady,setActive]);
   const selectedMonthPrefix = month.getFullYear() + "-" + String(month.getMonth() + 1).padStart(2, "0") + "-";
   const allRows = useMemo(() => report.entries.filter(row => row.date.startsWith(selectedMonthPrefix)), [report.entries, selectedMonthPrefix]);
   const allDays = useMemo(() => {
@@ -210,6 +212,7 @@ export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () =
   );
 
   const swipe=useTabSwipe(tabs,active,chooseTab);
+  if(!isAccessReady&&active!=="Performance Summary")return <p role="status" className="text-sm text-muted-foreground">Checking access…</p>;
   return <div {...swipe} className="tab-swipe-page analytics-page space-y-4 lg:px-16 xl:px-24">
     {report.entries.some(entry => entry.isSample) && <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">{demo?"Demo · 12 sample days each in October, November and December 2026. Your actual records are unchanged.":"Sample trades are included for demonstration. Clear Sample Data in Journal to remove them from analytics."}</p>}
     <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-between">

@@ -1,3 +1,4 @@
+import { useDashboardPage } from "@/lib/page-navigation";
 import {useEventReminderPreference} from "@/lib/notification-preferences";
 import {recentTradingNotices,isTradingNotice,noticeTime,tasksDueNow} from "@/lib/notification-feed";
 import {useTrackerAccess} from "@/lib/tracker-access";
@@ -105,7 +106,7 @@ type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertr
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const {demo,setDemo}=useDemo();
   const tracker=useTrackerAccess();
-  const [active, setActive] = useState<string>("Dashboard");
+  const [active, setActive] = useDashboardPage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [range, setRange] = useState<Range>("30");
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -127,6 +128,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [lockedPage, setLockedPage] = useState<DashboardPage | null>(null);
   const { plan, role, isAdmin, setPlan, setRole, isPreview, isAccessReady } = useAccess();
   const [profileOpen, setProfileOpen] = useState(false);
+  useEffect(()=>{setMenuOpen(false);setProfileOpen(false);setNotifOpen(false);setRangeOpen(false);},[active]);
   useEffect(() => {
     const close = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest("[data-dashboard-popup]")) return;
@@ -141,7 +143,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   }, []);
   const [signedIn, setSignedIn] = useState(() => !!supabaseAuth.readSession());
   useEffect(() => { const update = () => setSignedIn(!!supabaseAuth.readSession()); window.addEventListener("discipline-auth-changed", update); window.addEventListener("storage", update); return () => { window.removeEventListener("discipline-auth-changed", update); window.removeEventListener("storage", update); }; }, []);
-  useEffect(() => { if (active === "Admin Dashboard" && !isAdmin) setActive("Dashboard"); }, [active, isAdmin]);
+  useEffect(() => { if (isAccessReady && active === "Admin Dashboard" && !isAdmin) setActive("Dashboard"); }, [active, isAdmin, isAccessReady, setActive]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
   const noticeBehaviour=tradingBehaviour((noticeAccountReady?journalReport.entries:[]).filter(entry=>!entry.isSample),journalReport.source);
@@ -512,14 +514,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </Card>
           </div>
         </DemoBoundary></main>
-        ) : active !== "Dashboard" ? (
-          <main key={demo?"demo":"live"} className={`space-y-4 ${pageGutter}`}><DemoBoundary>{active === "Admin Dashboard" && !isAdmin ? null : renderPage(active as DashboardPage, (page) => selectPage(page))}</DemoBoundary></main>
         ) : (
-          <div className="flex h-[60vh] flex-col items-center justify-center gap-2 p-6 text-center">
-            <p className="text-lg font-semibold">{active}</p>
-            <p className="text-sm text-muted-foreground">This section is coming soon.</p>
-            <button onClick={() => setActive("Dashboard")} className="mt-2 rounded-md bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:brightness-110">Back to Dashboard</button>
-          </div>
+          <main key={demo?"demo":"live"} className={`space-y-4 ${pageGutter}`}><DemoBoundary>{["Admin Dashboard","Tutorials","AI Analysis"].includes(active)&&!isAccessReady?<p role="status" className="text-sm text-muted-foreground">Checking access…</p>:active === "Admin Dashboard" && !isAdmin ? null : renderPage(active as DashboardPage, (page) => selectPage(page))}</DemoBoundary></main>
         )}
       </div>
       {authModalOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4"><section role="dialog" aria-modal="true" aria-labelledby="profile-login-title" className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="profile-login-title" className="text-lg font-semibold">Sign in</h2><button aria-label="Close sign in" onClick={()=>setAuthModalOpen(false)} className="rounded p-1 text-muted-foreground hover:bg-surface-alt"><X className="size-4"/></button></div><p className="mt-1 text-xs text-muted-foreground">Sign in with Google or email and password.</p><button type="button" disabled className="mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-border px-3 py-2.5 text-sm font-medium opacity-50"><b>G</b>Continue with Google</button><div className="my-3 flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground"><span className="h-px flex-1 bg-border"/>or email<span className="h-px flex-1 bg-border"/></div><form onSubmit={(event)=>{event.preventDefault();setAuthMessage("Connect Supabase Project URL and public anon key to enable sign in.");}} className="space-y-3"><label className="block space-y-1.5 text-xs font-medium">Email<input type="email" defaultValue="trader@example.com" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><label className="block space-y-1.5 text-xs font-medium">Password<input type="password" defaultValue="ExamplePass123!" className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><button className="w-full rounded-md bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">Sign in with email</button></form><p className="mt-3 rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">Supabase is not connected. These are example values only; authentication is unavailable until project keys are configured.</p>{authMessage&&<p role="status" className="mt-2 text-xs text-info">{authMessage}</p>}</section></div>}

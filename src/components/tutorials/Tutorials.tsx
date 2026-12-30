@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-navigation";
 import { AdminPostDelete, AdminSampleRestore } from "@/components/content/AdminPostControls";
 import { useHiddenSamples } from "@/lib/cms";
 import { PublishedContent } from "@/components/content/PublishedContent";
@@ -31,7 +32,7 @@ function Thumbnail({ item, index }: { item: Tutorial; index: number }) {
   return <div className="relative aspect-[16/10] overflow-hidden bg-[#081629]" style={{ backgroundImage: `radial-gradient(ellipse at 83% 30%, ${item.accent}28, transparent 43%), linear-gradient(145deg, #071426, #0b1d34 58%, #071020)` }}>
     <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "linear-gradient(#64748b30 1px, transparent 1px), linear-gradient(90deg, #64748b30 1px, transparent 1px)", backgroundSize: "20px 20px" }}/>
     <svg aria-hidden="true" viewBox="0 0 260 120" className="absolute inset-x-0 bottom-0 h-[74%] w-full opacity-80" preserveAspectRatio="none"><defs><linearGradient id={`chart-fill-${index}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={item.accent} stopOpacity=".35"/><stop offset="100%" stopColor={item.accent} stopOpacity="0"/></linearGradient></defs><polygon points={`0,100 ${values.map((v, i) => `${i * 20},${115 - v}`).join(" ")} 260,120`} fill={`url(#chart-fill-${index})`}/><polyline points={values.map((v, i) => `${i * 20},${115 - v}`).join(" ")} fill="none" stroke={item.accent} strokeWidth="2.5" vectorEffect="non-scaling-stroke"/>{values.map((v, i) => <g key={i} opacity={i % 2 ? .5 : .8}><line x1={i * 19} x2={i * 19} y1={105 - v} y2={Math.min(118, 118 - v + 23)} stroke={i % 3 ? "#34d399" : "#fb7185"} strokeWidth="1"/><rect x={i * 19 - 2} y={108 - v} width="4" height="11" rx=".5" fill={i % 3 ? "#34d399" : "#fb7185"}/></g>)}</svg>
-    <div className="absolute left-2 top-2 rounded-full border px-2 py-0.5 text-[9px] font-semibold" style={{ borderColor: `${item.accent}70`, background: `${item.accent}20`, color: item.accent }}>{item.category}</div><Icon className="absolute right-2 top-2 size-4" style={{ color: `${item.accent}bb` }}/>
+    <div className="absolute left-2 top-2 rounded-full border px-2 py-0.5 text-[9px] font-semibold" style={{ borderColor: `${item.accent}70`, background: `${item.accent}20`, color: item.accent }}>{item.category}</div><Icon className="absolute right-12 top-2 size-4" style={{ color: `${item.accent}bb` }}/>
     <div className="absolute bottom-2 left-2 right-2 flex items-end justify-between gap-1"><span className="max-w-[78%] text-[12px] font-extrabold leading-tight tracking-tight text-white drop-shadow-lg sm:text-sm">{item.short}</span><span className="rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-white">{item.duration}</span></div>
     <span className="absolute bottom-2 left-1/2 flex size-7 -translate-x-1/2 translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-primary text-primary-foreground shadow-lg"><CirclePlay className="size-4"/></span>
   </div>;
@@ -40,7 +41,7 @@ function Thumbnail({ item, index }: { item: Tutorial; index: number }) {
 export function Tutorials() {
   const {hidden}=useHiddenSamples("Tutorials");
   const available=tutorials.filter(item=>!hidden.has(item.title));
-  const [category, setCategory] = useState<(typeof categories)[number]>("All Tutorials");
+  const [category, setCategory] = usePageTab<(typeof categories)[number]>("Tutorials",categories,"All Tutorials");
   const [search, setSearch] = useState("");
   const results = available.filter((tutorial) => (category === "All Tutorials" || tutorial.category === category) && tutorial.title.toLowerCase().includes(search.trim().toLowerCase()));
   const swipe=useTabSwipe(categories,category,setCategory);
@@ -51,6 +52,7 @@ export function Tutorials() {
     <AdminSampleRestore page="Tutorials" count={hidden.size}/>
     <PublishedContent page="Tutorials" search={search} category={category==="All Tutorials"?"":category}/>
     <div className="flex items-center justify-between text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><SlidersHorizontal className="size-3.5"/>{results.length} tutorials</span><span>Sample tutorials</span></div>
-    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 xl:grid-cols-4">{results.map((tutorial) => <article key={tutorial.title} className="min-w-0 overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/50"><Thumbnail item={tutorial} index={tutorials.indexOf(tutorial)}/><div className="px-2.5 pb-2.5 pt-3 sm:px-3"><h3 className="line-clamp-2 min-h-9 text-xs font-semibold leading-snug sm:text-sm">{tutorial.title}</h3><p className={cn("mt-1 text-[10px] font-medium sm:text-[11px]", filterClass[tutorial.category])}>{tutorial.category}</p><AdminPostDelete page="Tutorials" title={tutorial.title} sampleKey={tutorial.title}/></div></article>)}{results.length === 0 && <div className="col-span-full rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No tutorials match this search and category.</div>}</div>
+    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 xl:grid-cols-4">{results.map((tutorial) => <article key={tutorial.title} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/50"><Thumbnail item={tutorial} index={tutorials.indexOf(tutorial)}/><div className="px-2.5 pb-2.5 pt-3 sm:px-3"><h3 className="line-clamp-2 min-h-9 text-xs font-semibold leading-snug sm:text-sm">{tutorial.title}</h3><p className={cn("mt-1 text-[10px] font-medium sm:text-[11px]", filterClass[tutorial.category])}>{tutorial.category}</p><AdminPostDelete page="Tutorials" title={tutorial.title} sampleKey={tutorial.title}/></div></article>)}{results.length === 0 && <div className="col-span-full rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No tutorials match this search and category.</div>}</div>
+    <PublishedContent page="Tutorials" search={search} category={category==="All Tutorials"?"":category} position="end"/>
   </div>;
 }

@@ -1,3 +1,4 @@
+import { parseDashboardRoute } from "@/lib/page-routing";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Activity, ArrowLeft, Eye, EyeOff, LoaderCircle, ShieldCheck } from "lucide-react";
@@ -16,10 +17,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const { plan, isAccessReady } = useAccess();
   const [session, setSession] = useState<SupabaseSession | null>(() => isSupabaseConfigured ? supabaseAuth.readSession() : null);
   const [mode, setMode] = useState<Mode>(() => window.location.hash.includes("type=recovery") ? "new-password" : "signin");
-  const [view,setView]=useState<"home"|"auth"|"dashboard">(()=>{const url=new URL(window.location.href);return url.searchParams.has("code")||url.searchParams.has("error")||url.hash.includes("access_token")||url.hash.includes("type=recovery")?"auth":url.hash==="#dashboard"&&supabaseAuth.readSession()?"dashboard":"home";});
+  const [view,setView]=useState<"home"|"auth"|"dashboard">(()=>{const url=new URL(window.location.href);return url.searchParams.has("code")||url.searchParams.has("error")||url.hash.includes("access_token")||url.hash.includes("type=recovery")?"auth":parseDashboardRoute(url.hash)&&supabaseAuth.readSession()?"dashboard":"home";});
   const goHome=()=>{setView("home");window.history.replaceState({},document.title,window.location.pathname);};
   const goDashboard=()=>{setView("dashboard");window.history.replaceState({},document.title,window.location.pathname+"#dashboard");};
   const openAuth=(next:Mode)=>{setMode(next);setError("");setNotice("");setView("auth");};
+  useEffect(()=>{
+    const sync=()=>{
+      if(parseDashboardRoute(window.location.hash)&&supabaseAuth.readSession())setView("dashboard");
+      else if(["","#top","#features","#how-it-helps"].includes(window.location.hash))setView("home");
+    };
+    window.addEventListener("popstate",sync);return()=>window.removeEventListener("popstate",sync);
+  },[]);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");

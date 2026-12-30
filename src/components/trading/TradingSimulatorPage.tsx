@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-navigation";
 import {demoCandles} from "@/lib/demo-market";
 import {useDemo,demoDate} from "@/lib/demo";
 import { useEffect, useState, useId } from "react";
@@ -158,7 +159,7 @@ export function TradingSimulatorPage() {
   const [orderError,setOrderError]=useState("");
   const [levelDrafts, setLevelDrafts] = useState<Partial<Record<Level, string>>>({});
   const [plans, setPlans] = useState<Record<string, TradePlan>>({});
-  const [tab, setTab] = useState<"dashboard" | "trade" | "journal" | "backtest">("dashboard");
+  const [tab, setTab] = usePageTab<"dashboard" | "trade" | "journal" | "backtest">("Papertrading",["dashboard","trade","journal","backtest"],"dashboard");
   const [indicator, setIndicator] = useState<Indicator>(demo?"None":"EMA 20");
   const [engineReady, setEngineReady] = useState(false);
   const [engineError, setEngineError] = useState("");

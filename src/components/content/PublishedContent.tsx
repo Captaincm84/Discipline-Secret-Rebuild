@@ -2,7 +2,7 @@ import { AdminPostDelete } from "./AdminPostControls";
 import { useDemo } from "@/lib/demo";
 import { useEffect, useState } from "react";
 import { ArrowLeft, BookOpen, CirclePlay, ImageIcon } from "lucide-react";
-import { contentButton, type ContentItem, type ContentPage } from "@/lib/cms-model";
+import { contentButton, positionedContent, type ContentItem, type ContentPage } from "@/lib/cms-model";
 import { useContent, useContentAsset } from "@/lib/cms";
 import { supabaseContentUrl } from "@/lib/supabase";
 
@@ -48,7 +48,7 @@ export function ContentDetail({ item, onClose, preview = false }: { item: Conten
   </article>;
 }
 function PublishedCard({ item, open }: { item: ContentItem; open: () => void }) {
-  return <article className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
+  return <article className="relative flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
     <ContentCover item={item}/><div className="flex flex-1 flex-col gap-2 p-3 sm:p-4">
       <p className="text-[11px] text-info">{item.category}</p><h3 className="text-sm font-semibold">{item.title}</h3>
       {item.subtitle && <p className="text-xs font-medium">{item.subtitle}</p>}
@@ -59,7 +59,7 @@ function PublishedCard({ item, open }: { item: ContentItem; open: () => void }) 
     </div>
   </article>;
 }
-function PublishedContentList({ page, search = "", category = "" }: { page: ContentPage; search?: string; category?: string }) {
+function PublishedContentList({ page, search = "", category = "", position = "start" }: { page: ContentPage; search?: string; category?: string; position?: "start"|"end" }) {
   const { items, loading, error, reload } = useContent(page);
   const [selected, setSelected] = useState<ContentItem | null>(null);
   useEffect(() => { setSelected(null); }, [page, search, category]);
@@ -67,12 +67,12 @@ function PublishedContentList({ page, search = "", category = "" }: { page: Cont
   if (selected) return <ContentDetail item={selected} onClose={()=>setSelected(null)}/>;
   if (error && !items.length) return <p className="text-xs text-muted-foreground">Published content is temporarily unavailable. <button onClick={reload} className="underline">Reload</button></p>;
   if (loading && !items.length) return <p role="status" className="text-xs text-muted-foreground">Loading published content…</p>;
-  const filtered = items.filter(item=>(!category || item.category===category) && `${item.title} ${item.subtitle} ${item.caption}`.toLowerCase().includes(search.toLowerCase()));
+  const filtered = positionedContent(items,position).filter(item=>(!category || item.category===category) && `${item.title} ${item.subtitle} ${item.caption}`.toLowerCase().includes(search.toLowerCase()));
   if (!filtered.length) return null;
-  return <section aria-label={`Published ${page}`} className="space-y-3"><h2 className="text-lg font-semibold">{page === "E-Book Store" ? "E-book catalog" : "Latest publications"}</h2><div className={page === "E-Book Store" ? "grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4 lg:gap-6" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>{filtered.map(item=><PublishedCard key={item.id} item={item} open={()=>setSelected(item)}/>)}</div></section>;
+  return <section aria-label={`Published ${page} · ${position}`} className="space-y-3"><h2 className="text-lg font-semibold">{position==="end"?"More publications":page === "E-Book Store" ? "E-book catalog" : "Latest publications"}</h2><div className={page === "E-Book Store" ? "grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4 lg:gap-6" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>{filtered.map(item=><PublishedCard key={item.id} item={item} open={()=>setSelected(item)}/>)}</div></section>;
 }
 
-export function PublishedContent(props: { page: ContentPage; search?: string; category?: string }) {
+export function PublishedContent(props: { page: ContentPage; search?: string; category?: string; position?: "start"|"end" }) {
   const { demo } = useDemo();
   return demo ? null : <PublishedContentList {...props}/>;
 }

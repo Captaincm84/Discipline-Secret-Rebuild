@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-navigation";
 import { ContentManager } from "./ContentManager";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useState, type FormEvent } from "react";
@@ -54,7 +55,7 @@ function AdminOverview({ onMemberships }: { onMemberships: () => void }) {
 type Section = "Overview" | "Memberships" | "Content" | "News";
 export function AdminPanel() {
   const { isAdmin } = useAccess();
-  const [section, setSection] = useState<Section>("Overview");
+  const [section, setSection] = usePageTab<Section>("Admin Dashboard",["Overview","Memberships","Content","News"],"Overview");
   const [saved, setSaved] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [loading, setLoading] = useState(false);

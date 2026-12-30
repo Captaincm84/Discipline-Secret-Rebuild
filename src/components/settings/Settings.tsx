@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-navigation";
 import {NotificationSettings} from "./NotificationSettings";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -54,7 +55,7 @@ function MultiSelect({ label, values, options, onChange }: { label: string; valu
 }
 
 export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "Help & Support" | "Journal") => void }) {
-  const [activeTab, setActiveTab] = useState<Tab>(() => {
+  const [activeTab, setActiveTab] = usePageTab<Tab>("Settings",tabItems,() => {
     try { const requested = localStorage.getItem("discipline.settings.open-tab"); localStorage.removeItem("discipline.settings.open-tab"); if (requested === "Integrations") return requested; } catch { /* Use the default tab if browser storage is unavailable. */ }
     return "Profile";
   });
@@ -84,7 +85,8 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
   };
   const [lockedIntegrations, setLockedIntegrations] = useState(false);
   const [loadingAccount, setLoadingAccount] = useState(isSupabaseConfigured);
-  const { isAdmin, plan, isPreview } = useAccess();
+  const { isAdmin, plan, isPreview, isAccessReady } = useAccess();
+  useEffect(()=>{if(isAccessReady&&activeTab==="Integrations"&&!isAdmin&&plan!=="Elite"){setActiveTab("Profile");setLockedIntegrations(true);}},[activeTab,isAdmin,plan,isAccessReady,setActiveTab]);
   const accountEmail = isSupabaseConfigured ? (supabaseAuth.readSession()?.user.email || "Not connected") : "Not connected";
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -175,7 +177,7 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
 
     {activeTab === "Notifications" && <NotificationSettings/>}
 
-    {activeTab === "Integrations" && <Card title="Broker Connections" icon={Link2} className="overflow-hidden">
+    {activeTab === "Integrations" && isAccessReady && (isAdmin||plan==="Elite") && <Card title="Broker Connections" icon={Link2} className="overflow-hidden">
       <div className="col-span-full !grid-cols-1 !gap-0 !p-0"><p className="border-b border-border px-4 py-3 text-xs text-muted-foreground">Read-only trade import. MT5 syncs via the installed connector. Other brokers support closed-trade CSV imports; live API connections are not configured.</p>{["MetaTrader 5","Zerodha","Delta Exchange","Angel One"].map(provider => <div key={provider} className="broker-row"><span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-alt"><ShieldCheck className="size-4 text-muted-foreground"/></span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{provider}</p><p className="text-xs text-muted-foreground">Fetch closed trades. No order placement.</p></div><div className="broker-actions">{provider === "MetaTrader 5" ? <button type="button" onClick={()=>{report.setSource("mt5");onNavigate?.("Journal");}} className="rounded-md border border-primary/50 bg-primary/15 px-3 py-2 text-xs font-medium text-primary">MT5 From local</button> : <label className="cursor-pointer rounded-md border border-primary/50 bg-primary/15 px-3 py-2 text-xs font-medium text-primary">Upload CSV<input type="file" accept=".csv,text/csv" aria-label={`Upload CSV for ${provider}`} className="sr-only" onChange={event=>{void loadCsv(event.target.files?.[0],provider);event.target.value="";}}/></label>}<button type="button" disabled className="rounded-md border border-border px-3 py-2 text-xs opacity-45" title={provider === "MetaTrader 5" ? "Use the installed MT5 connector" : "Live API connection not configured"}>Connect</button></div></div>)}
       <div className="px-4 pb-4 pt-3 text-xs text-muted-foreground"><a href={"data:text/csv;charset=utf-8,"+encodeURIComponent(CSV_TEMPLATE)} download="closed-trades-template.csv" className="text-info underline">Download CSV template</a><p className="mt-1">Use normalized closed-trade CSV data with dates, side, quantity and realized P&amp;L in your journal currency. Broker-specific raw order exports are not converted automatically.</p>
       {csvPreview && <div className="mt-3 rounded border border-border p-3"><p className="font-medium text-foreground">{csvPreview.broker}: {csvPreview.rows.length} closed trades ready to import</p><p className="mt-1">This adds records to the local Manual Entry journal; existing trades remain.</p><div className="mt-2 flex gap-2"><button onClick={importCsv} className="rounded bg-primary px-3 py-2 text-primary-foreground">Import trades</button><button onClick={()=>setCsvPreview(null)} className="rounded border border-border px-3 py-2">Cancel</button></div></div>}{csvMessage&&<p role="status" className="mt-2">{csvMessage}</p>}</div>

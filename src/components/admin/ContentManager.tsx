@@ -1,3 +1,4 @@
+import { usePageChoice } from "@/lib/page-navigation";
 import { useState, type FormEvent } from "react";
 import { Check, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { CONTENT_PAGES, blankContent, contentButton, contentCategories, contentError, contentFileError, type ContentFiles, type ContentItem, type ContentPage } from "@/lib/cms-model";
@@ -7,8 +8,8 @@ import { ContentDetail } from "@/components/content/PublishedContent";
 
 const field = "mt-2.5 block w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary";
 export function ContentManager() {
-  const [page, setPage] = useState<ContentPage>("Tutorials");
-  const [draft, setDraft] = useState(()=>blankContent("Tutorials"));
+  const [page, setPage] = usePageChoice<ContentPage>("Admin Dashboard","content",CONTENT_PAGES,"Tutorials");
+  const [draft, setDraft] = useState(()=>blankContent(page));
   const [files, setFiles] = useState<ContentFiles>({});
   const [existing, setExisting] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -78,8 +79,9 @@ export function ContentManager() {
             <div className="min-w-0 space-y-5" data-content-column="body">
           <label className="block min-w-0 text-xs font-medium sm:col-span-2 md:col-span-1 lg:col-span-2">Caption<textarea aria-label="Caption" maxLength={1000} rows={3} value={draft.caption} onChange={e=>change({caption:e.target.value})} className={field}/></label>
           <label className="block min-w-0 text-xs font-medium sm:col-span-2 md:col-span-1 lg:col-span-2">{page === "Blog" ? "Article text" : "Full description"}<textarea aria-label={page === "Blog" ? "Article text" : "Full description"} rows={8} maxLength={100000} value={draft.body} onChange={e=>change({body:e.target.value})} className={`${field} min-h-44 md:min-h-52`}/><span className="text-[11px] text-muted-foreground">Plain text. Line breaks are preserved.</span></label>
-          <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+          <div className="grid grid-cols-2 gap-4">
           <label className="block min-w-0 text-xs font-medium">Category<select aria-label="Category" value={draft.category} onChange={e=>change({category:e.target.value})} className={field}>{contentCategories[page].map(value=><option key={value}>{value}</option>)}</select></label>
+          <label className="block min-w-0 text-xs font-medium">Order<select aria-label="Post order" value={draft.placement||"start"} onChange={e=>change({placement:e.target.value as "start"|"end"})} className={field}><option value="start">At start</option><option value="end">At End</option></select></label>
           {page === "E-Book Store" && <>
             <label className="block min-w-0 text-xs font-medium">Price (INR)<input aria-label="Price (INR)" type="number" min="0" max="1000000" step="0.01" required value={Number.isNaN(draft.price)?"":draft.price} onChange={e=>change({price:e.target.value === "" ? NaN : Number(e.target.value)})} className={field}/><span className="block text-[11px] text-muted-foreground">Use 0 for a free e-book.</span></label>
             {draft.price > 0 && <label className="block min-w-0 text-xs font-medium sm:col-span-2 md:col-span-1 lg:col-span-2">Payment & delivery link<input aria-label="Payment and delivery link" type="url" placeholder="https://…" maxLength={2000} value={draft.checkout_url} onChange={e=>change({checkout_url:e.target.value})} className={field}/><span className="block text-[11px] text-muted-foreground">Your checkout page must handle payment and deliver the paid e-book.</span></label>}
