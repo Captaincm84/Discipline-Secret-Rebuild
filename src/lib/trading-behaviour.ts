@@ -26,7 +26,7 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     .filter(x => Number.isFinite(x.stamp)).sort((a,b) => a.stamp - b.stamp);
   const quick = new Set<number>(), lossRecovery = new Set<number>(), revenge = new Set<number>(), overtrading = new Set<number>(), rapidOvertrading = new Set<number>(), qtyExceed = new Set<number>();
   const sessionCounts = new Map<string,number>();
-  const quantities = new Map<string,{smallest:number;previous:number}>();
+  const quantities = new Map<string,{baseline:number;previous:number}>();
   let first = 0;
   for (let i = 0; i < timed.length; i++) {
     const current = timed[i], previous = timed[i - 1];
@@ -41,9 +41,13 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
       else if (previous.e.trade.profit > 0 && current.e.trade.profit < 0 && entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000) quick.add(current.e.trade.id);
     }
     if (symbol && Number.isFinite(quantity) && quantity > 0) {
-      const prior = quantities.get(symbol);
-      if (prior && current.e.trade.profit < 0 && (quantity > prior.smallest || quantity > prior.previous)) qtyExceed.add(current.e.trade.id);
-      quantities.set(symbol,{smallest:Math.min(prior?.smallest ?? quantity,quantity),previous:quantity});
+      // Journal dates respect the selected reset time. Never share a baseline across days or symbols.
+      const key = current.e.date + ":" + symbol;
+      const prior = quantities.get(key);
+      // Any reduction establishes the latest minimum, even if an older trade was smaller.
+      const baseline = !prior || quantity < prior.previous ? quantity : prior.baseline;
+      if (prior && current.e.trade.profit < 0 && quantity > baseline) qtyExceed.add(current.e.trade.id);
+      quantities.set(key,{baseline,previous:quantity});
     }
     while (current.stamp - timed[first].stamp > OVERTRADING_MINUTES * 60000) first++;
     if (i - first + 1 >= OVERTRADING_TRADE_LIMIT) {

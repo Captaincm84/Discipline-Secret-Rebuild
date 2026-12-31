@@ -28,7 +28,7 @@ test("Revenge takes priority only with a larger consecutive loss and entry gap u
  assert.equal(tradingBehaviour([manual(1,"10:00","",10),manual(2,"10:03","",-20)],"manual").revenge.size,0);
 });
 
-test("QTY Exceed compares earlier smallest or previous quantity and requires current loss", () => {
+test("QTY Exceed keeps a baseline until a reduction and requires current loss", () => {
   const rows = [manual(1,"10:00","10:01",-1,"0.1"),manual(2,"10:20","10:21",-2,"0.15"),
     manual(3,"10:40","10:41",-3,"0.15"),manual(4,"11:00","11:01",-4,"0.05"),
     manual(5,"11:20","11:21",5,"0.2"),manual(6,"11:40","11:41",-6,"0.3")];
@@ -73,12 +73,32 @@ test("MT5 uses actual timestamps rather than displayed/reset-day labels", () => 
 test("Entry loss comparisons cross midnight", () => {
   const rows=[manual(1,"23:55","00:01",-2,"1"),manual(2,"00:04","00:05",-1,"2","2026-12-23")];
   const result=tradingBehaviour(rows,"manual");
-  assert.deepEqual([...result.quick],[]);assert.deepEqual([...result.lossRecovery],[2]);assert.deepEqual([...result.qtyExceed],[2]);
+  assert.deepEqual([...result.quick],[]);assert.deepEqual([...result.lossRecovery],[2]);assert.deepEqual([...result.qtyExceed],[]);
 });
 
-test("QTY baseline is symbol-scoped, uses earlier trades only and still warns on equal or reduced size above the historical minimum",()=>{
-  const rows=[manual(1,"10:00","10:01",1,"0.1"),manual(2,"10:20","10:21",-1,"0.3"),manual(3,"10:40","10:41",-1,"0.2"),manual(4,"11:00","11:01",-1,"0.2"),manual(5,"11:20","11:21",-1,"0.01")];
-  assert.deepEqual([...tradingBehaviour(rows.reverse(),"manual").qtyExceed],[2,3,4]);
-  const foreign={...manual(6,"11:40","11:41",-1,"1"),trade:{...manual(6,"11:40","11:41",-1,"1").trade,symbol:"BTCUSDT"}};
-  assert.equal(tradingBehaviour([manual(1,"10:00","10:01",1,"0.1"),foreign],"manual").qtyExceed.size,0);
+test("A reduction resets the baseline even above an older minimum; equal reduced quantities do not exceed",()=>{
+ const rows=[manual(1,"10:00","10:01",1,"0.1"),manual(2,"10:20","10:21",-1,"0.3"),manual(3,"10:40","10:41",-1,"0.2"),manual(4,"11:00","11:01",-1,"0.2"),manual(5,"11:20","11:21",-1,"0.01")];
+ assert.deepEqual([...tradingBehaviour(rows.reverse(),"manual").qtyExceed],[2]);
+});
+
+test("Exact requested QTY sequences stay independent for SXAUUSD and AUUSD",()=>{
+ const rows=[];
+ for(const [offset,symbol] of [[0,"SXAUUSD"],[100,"AUUSD"]]){
+  const quantities=["0.5","0.8","0.8","0.6","0.9","0.9","0.9"];
+  const profits=[-1,-1,-1,-1,-1,1,-1];
+  quantities.forEach((qty,i)=>{const row=manual(offset+i+1,`10:${String(i*2).padStart(2,"0")}`,"",profits[i],qty);row.trade.symbol=symbol;rows.push(row);});
+ }
+ assert.deepEqual([...tradingBehaviour(rows.reverse(),"manual").qtyExceed].sort((a,b)=>a-b),[2,3,5,7,102,103,105,107]);
+});
+
+test("Quantity baselines reset on a new journal day and never cross symbols",()=>{
+ const a=manual(1,"10:00","",-1,"0.1");
+ const b=manual(2,"10:00","",-1,"0.9","2026-12-23");
+ const c=manual(3,"10:20","",-1,"1");c.trade.symbol="BTCUSDT";
+ assert.equal(tradingBehaviour([a,b,c],"manual").qtyExceed.size,0);
+});
+
+test("A profitable reduction updates the baseline, while quantity increases on profits do not",()=>{
+ const rows=[manual(1,"10:00","",1,"0.5"),manual(2,"10:02","",1,"0.8"),manual(3,"10:04","",1,"0.6"),manual(4,"10:06","",-1,"0.6"),manual(5,"10:08","",1,"0.9"),manual(6,"10:10","",-1,"0.9")];
+ assert.deepEqual([...tradingBehaviour(rows,"manual").qtyExceed],[6]);
 });
