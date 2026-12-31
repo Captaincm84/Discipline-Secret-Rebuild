@@ -1,3 +1,4 @@
+import {normalizeHintRules} from "@/lib/hint-rules";
 import {useJournalHintSettings} from "@/lib/journal-hint-settings";
 import {downloadJournal} from "@/lib/journal-export";
 import {LockedFeature} from "@/components/access/LockedFeature";
@@ -11,14 +12,13 @@ import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 import { emptyJournalDay, sampleClearedForUser, dismissSampleForUser, JOURNAL_CHANGED_EVENT, JOURNAL_STORAGE_KEY, readJournalStore, localDateKey, isJournalTradeEntered, type JournalDayData as JournalDay, type JournalTrade as Trade, type JournalStoreData as JournalStore } from "@/lib/journal-store";
 import { getJournalDayKey, MT5_INTERVAL_OPTIONS, RESET_TIME_OPTIONS, sessionFromLocalTime, useJournalReport } from "@/lib/journal-report";
-import { journalSampleDay as sampleDay, journalSampleTrades as seed } from "@/lib/journal-sample";
+import { withJournalSample, journalSampleDay as sampleDay, journalSampleTrades as seed } from "@/lib/journal-sample";
 import { JOURNAL_OPEN_DATE_KEY } from "@/lib/journal-navigation";
 
 const STORAGE_KEY = JOURNAL_STORAGE_KEY;
 const REASON_OPTIONS = ["", "Choch + FVG", "Overbought / Oversold", "LQ Sweep", "Candlestick", "Breakout/ Breakdown", "Pullback", "FIB", "S/R / OB / Level", "EMA B/B"].sort((a,b)=>a.length-b.length||a.localeCompare(b));
 const FILTERS = ["All trades", "Wins Only", "Losses Only", "Buy Only", "Sell Only", "Overtrading", "Quick Trading", "Loss Recovery", "Revenge", "Qty Exceed", "Target Hit", "Stop Loss Hit", "Manual Exit"] as const;
 type JournalFilter = typeof FILTERS[number];
-const TEMPLATE_DATE = "2026-11-27";
 const CORRECTION_OPTIONS = ["", "Poor Entry", "Range Entry", "SL Illogical", "SL Shifted", "Quick Trade", "Trailing Stop", "FOMO", "Unnecessary", "No Confirmation", "Greed", "QTY Exceed"].sort((a,b)=>a.length-b.length||a.localeCompare(b));
 const correctionAliases: Record<string, string> = {
   "Top Entry": "Poor Entry", "Inbetween Entry": "Poor Entry", "Early Entry": "Poor Entry",
@@ -33,12 +33,7 @@ const emptyDay = emptyJournalDay;
 function readStore(): JournalStore {
   const stored=readJournalStore();
   const cleared=sampleClearedForUser(supabaseAuth.readSession()?.user.id||"local",stored.samplesCleared);
-  if(cleared)return {...stored,samplesCleared:true,days:Object.fromEntries(Object.entries(stored.days).filter(([,d])=>!d.isSample))};
-  stored.samplesCleared=false;
-  if(Object.values(stored.days).some(d=>d.isSample)) return {...stored,days:Object.fromEntries(Object.entries(stored.days).map(([k,d])=>[k,d.isSample?{...d,strategy:d.strategy||sampleDay().strategy,selectedMistakes:d.selectedMistakes.length?d.selectedMistakes:sampleDay().selectedMistakes,selectedRules:d.selectedRules.length?d.selectedRules:sampleDay().selectedRules,rows:d.rows.map(row=>{const ex=seed.find(r=>r.id===row.id);return ex?{...row,exitTime:row.exitTime||ex.exitTime,exitPrice:row.exitPrice||ex.exitPrice,reason:row.reason||ex.reason,confirmation:row.confirmation||ex.confirmation,correction:row.correction||ex.correction}:row;} )}:d]))};
-  let key=TEMPLATE_DATE;
-  while(stored.days[key]) {const d=new Date(key+"T12:00:00");d.setDate(d.getDate()-1);key=localDateKey(d);}
-  return {...stored,days:{...stored.days,[key]:sampleDay()}};
+  return withJournalSample(stored,cleared);
 }
 
 function Select({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: string[]; label: string }) {
@@ -99,7 +94,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
   const day = store.days[date] ?? emptyDay();
   const importedRows = report.entries.filter((entry) => entry.date === date).map((entry) => entry.trade);
   const rows = report.source === "manual" ? day.rows : importedRows;
-  const behaviour=useMemo(()=>tradingBehaviour(day.isSample && report.source==="manual"?day.rows.filter(isJournalTradeEntered).map(trade=>({date,trade})):report.entries,report.source,hintSettings.rules),[day.isSample,day.rows,date,report.entries,report.source,hintSettings.rules]);
+  const behaviour=useMemo(()=>tradingBehaviour(day.isSample && report.source==="manual"?day.rows.filter(isJournalTradeEntered).map(trade=>({date,trade})):report.entries,report.source,day.isSample?normalizeHintRules():hintSettings.rules),[day.isSample,day.rows,date,report.entries,report.source,hintSettings.rules]);
   const visibleRows = rows.filter(row => {
     switch (filter) {
       case "Wins Only": return row.profit > 0;

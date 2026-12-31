@@ -16,7 +16,7 @@ test("demo covers three profitable months with 12 trading days each and a fixed 
   assert.ok(trades.some(t=>t.profit<0));assert.ok(trades.filter(t=>t.profit>0).length>trades.length/2);
   for(const t of trades){assert.ok(!ids.has(t.id));ids.add(t.id);assert.ok(Number(t.entry)>0&&Number(t.exitPrice)>0);}
  }
- assert.equal(ids.size,108);
+ assert.equal(ids.size,360);
  assert.deepEqual(journal,createDemoJournal());
 });
 

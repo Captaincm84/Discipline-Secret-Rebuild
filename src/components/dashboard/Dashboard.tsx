@@ -74,12 +74,7 @@ function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }
           <div className="my-2 border-t border-sidebar-border" />
           {navMore.filter(([label]) => label !== "Admin Dashboard" || isAdmin).map(row=><Fragment key={row[0]}>{item(row)}{row[0]==="Help & Support"&&<button disabled={!supabaseAuth.readSession()} onClick={()=>{onClose();void supabaseAuth.signOut();}} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent disabled:opacity-40"><LogOut className="size-5"/>Logout</button>}</Fragment>)}
         </nav>
-        {accessReady && plan !== "Elite" && <button onClick={()=>{onSelect("Membership");onClose();}} className="mt-3 flex shrink-0 items-center gap-3 rounded-lg border border-warning bg-card p-3 text-left hover:bg-surface-alt">
-          <Crown className="size-6 text-warning" />
-          <span className="flex-1"><span className="block text-sm font-semibold text-info">Go Premium</span>
-            <span className="text-xs text-muted-foreground">Unlock advanced features</span></span>
-          <ArrowRight className="size-4" />
-        </button>}
+
       </aside>
     </>
   );
@@ -114,6 +109,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [range, setRange] = useState<Range>("30");
   const [rangeOpen, setRangeOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [demoAttempt,setDemoAttempt]=useState(0);
+  useEffect(()=>{if(!demo){setDemoAttempt(0);return;}const warn=()=>{setDemoAttempt(Date.now());setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);};window.addEventListener("discipline-demo-readonly",warn);return()=>window.removeEventListener("discipline-demo-readonly",warn);},[demo]);
   const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
   const workspace = useAccountWorkspace();
   const journalReport = useJournalReport();
@@ -171,7 +168,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   useEffect(()=>{setNotifOpen(false);},[notificationScope]);
   const tradingNotices=recentTradingNotices([...candidates,...(!demo?triggeredNotices:[])],notificationScope);
   const taskNotices:AccountNotice[]=demo||!tracker.allowed?[]:tasksDueNow(tasks,noticeNow).map(task=>({scope:notificationScope,id:"task:"+task.id+":"+task.date+":"+task.time,title:"Task reminder",sub:task.title+" · "+task.time,ago:"Now",tone:"text-info",at:noticeTime(task.date,task.time)}));
-  const notices=[...taskNotices,...tradingNotices];
+  const notices=[...(demo&&demoAttempt?[{scope:notificationScope,id:"demo-readonly:"+demoAttempt,title:"Demo is read-only",sub:"Turn off Demo mode to add or change your own data. Your real account data stays separate.",ago:"Now",tone:"text-warning",at:demoAttempt}]:[]),...taskNotices,...tradingNotices];
   const seenNoticeIds=useRef<Set<string>|null>(null);
   const seenNoticeScope=useRef("");
   const currentNoticeIds=notices.map(n=>n.id).join("|");
@@ -328,7 +325,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                 {unread > 0 && <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-loss text-[10px] font-semibold">{unread}</span>}
               </button>
               {notifOpen && (
-                <div className="absolute right-0 mt-1 w-[min(340px,85vw)] max-h-[65vh] overflow-y-auto rounded-md border border-border bg-popover shadow-lg">
+                <div className={cn("absolute right-0 mt-1 w-[min(340px,85vw)] max-h-[65vh] overflow-y-auto rounded-md border bg-popover shadow-lg",demo&&demoAttempt?"border-warning ring-2 ring-warning/30":"border-border")}>
                   <div className="flex items-center justify-between border-b border-border px-3 py-2">
                     <span className="text-sm font-semibold">Notifications</span>
                     <button className="text-xs text-primary hover:underline" onClick={() => setReadNotices(new Set(notices.map(n=>n.id)))}>Mark all as read</button>

@@ -539,3 +539,17 @@
  .dashboard-overview .gap-4 {gap:14px;}
  .dashboard-overview .h-44 {height:160px;}
 }
+
+@media(max-width:640px) {
+ .admin-tabs { display:flex; flex-wrap:nowrap; gap:2px; width:100%; }
+ .admin-tabs > button { flex:1 1 auto; min-width:0; padding:8px 2px; font-size:10px; line-height:1.2; white-space:nowrap; text-align:center; }
+}
+@keyframes quote-glow { 0%,100% {opacity:1; filter:drop-shadow(0 0 5px #f7b54499);} 50% {opacity:.25; filter:none;} }
+.quote-unread { animation:quote-glow 1.3s ease-in-out infinite; }
+@keyframes quote-up { from {background:#20d69a30;} to {background:transparent;} }
+@keyframes quote-down { from {background:#f9486530;} to {background:transparent;} }
+.quote-up {animation:quote-up .7s ease-out;}
+.quote-down {animation:quote-down .7s ease-out;}
+@media(prefers-reduced-motion:reduce) { .quote-unread,.quote-up,.quote-down {animation:none;} }
+
+@media(max-width:639px){.hero-purpose{font-size:clamp(7px,2.2vw,10px);letter-spacing:.035em;}}

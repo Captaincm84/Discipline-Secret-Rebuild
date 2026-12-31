@@ -1,3 +1,4 @@
+import {fixedSampleDay,sampleTrade} from "./journal-sample-data.ts";
 import type {JournalStoreData,JournalTrade} from "./journal-store";
 
 export const DEMO_DATE="2026-12-28";
@@ -19,6 +20,9 @@ export function createDemoJournal():JournalStoreData {
      qty:String(qty),entry:entry.toFixed(2),exitPrice:(entry+sign*profit/(qty*100)).toFixed(2),sl:(entry-sign*6).toFixed(2),tp:(entry+sign*12).toFixed(2),
      session:["Tokyo","London","New York"][i],profit,reason:["Candlestick","LQ Sweep","Pullback"][i],confirmation:["Candle close","Retest confirmed","HTF trend"][i],correction:profit<0?"Poor Entry":"None",exit:"Manual Exit"};
    });
+   if(date===DEMO_DATE){days[date]=fixedSampleDay();return;}
+   // Append hint examples without changing the original trades or the day’s net result.
+   rows.push(...([["21:00",7,.05],["21:04",-3,.08],["21:10",-2,.08],["21:13",-4,.10],["21:25",1,.05],["21:40",.5,.05],["21:55",.5,.05]] as const).map(([time,pnl,qty],i)=>sampleTrade(month*100000+day*100+i,time,pnl,qty,"New York")));
    days[date]={rows,strategy:index%2?"Liquidity sweep + confirmation":"Trend pullback",selectedRules:[],selectedMistakes:[],initialBalance:"5000",isSample:true};
   });
  }

@@ -2,7 +2,7 @@ import {useJournalHintSettings} from "@/lib/journal-hint-settings";
 import {nextIndiaDay,isCurrentAnalysisDay} from "@/lib/analysis-day";
 import {useDemo} from "@/lib/demo";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BrainCircuit, LoaderCircle } from "lucide-react";
+import { BrainCircuit, LoaderCircle, Crown } from "lucide-react";
 import { tradingBehaviour, QUICK_TRADE_MINUTES } from "@/lib/trading-behaviour";
 import { useJournalReport } from "@/lib/journal-report";
 import { supabaseAuth, supabaseRest, isSupabaseConfigured } from "@/lib/supabase";
@@ -175,7 +175,7 @@ function AIAnalysisContent({ onUpgrade }: { onUpgrade?: () => void }) {
       <section aria-labelledby="ai-analysis-title" className="w-full rounded-lg border border-border bg-card p-5">
         <div className="flex items-center justify-between gap-3"><h2 id="ai-analysis-title" className="flex items-center gap-2 font-semibold"><BrainCircuit className="size-5 text-primary"/>AI Analysis</h2></div>
         {access === "checking" && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Checking membership…</p>}
-        {access === "denied" && <div className="mt-4 rounded-md border border-primary/30 bg-primary/10 p-4"><h3 className="text-sm font-semibold">Upgrade to Elite</h3><p className="mt-1 text-xs text-muted-foreground">AI Analysis is available only with an active Elite Membership.</p>{onUpgrade && <button onClick={() => { close(); onUpgrade(); }} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Upgrade to Elite</button>}</div>}
+        {access === "denied" && <div className="mt-4 rounded-md border border-warning/30 bg-warning/10 p-4"><h3 className="flex items-center gap-2 text-sm font-semibold"><Crown className="size-4 text-warning"/>Upgrade to Elite</h3><p className="mt-1 text-xs text-muted-foreground">AI Analysis is available only with an active Elite Membership.</p><p className="mt-2 text-xs text-warning">Turn on Demo mode to see this feature in detail.</p>{onUpgrade && <button onClick={() => { close(); onUpgrade(); }} className="mt-3 rounded-md bg-warning px-4 py-2 text-sm font-semibold text-black">View plans</button>}</div>}
         {access === "error" && <p role="alert" className="mt-4 text-sm text-loss">{accessError}</p>}
         {access === "allowed" && <>
         {demo&&<p className="mt-3 text-xs text-info">Demo analysis uses the sample journal locally. No AI provider or account data is sent.</p>}

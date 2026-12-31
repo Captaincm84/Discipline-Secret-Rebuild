@@ -39,12 +39,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [initialBalance, setInitialBalance] = useState("");
 
   useEffect(() => {
-    if (view !== "dashboard" || !session || !isAccessReady || plan !== "Free" || !sampleClearedForUser(session.user.id)) { setFundPromptOpen(false); return; }
+    if (demo || view !== "dashboard" || !session || !isAccessReady || plan !== "Free" || !sampleClearedForUser(session.user.id)) { setFundPromptOpen(false); return; }
     const saved = readJournalStore().days[localDateKey()]?.initialBalance;
     if (Number(saved) > 0) { setFundPromptOpen(false); return; }
     setInitialBalance("");
     setFundPromptOpen(true);
-  }, [session?.user.id, plan, isAccessReady, view]);
+  }, [session?.user.id, plan, isAccessReady, view, demo]);
 
   const saveInitialBalance = (event: FormEvent) => {
     event.preventDefault();
