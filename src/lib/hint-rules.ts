@@ -1,0 +1,11 @@
+export const hintNames={overtrading:"Overtrading",revenge:"Revenge",qtyExceed:"Exceed",quick:"Quick Trade",lossRecovery:"Loss Recovery"} as const;
+export type HintKey=keyof typeof hintNames;
+export const tradeConditions=["any","profit","loss","larger-loss","smaller-loss"] as const;
+export type TradeCondition=typeof tradeConditions[number];
+export type HintRule={enabled:boolean;minutes:number;previous:TradeCondition;current:TradeCondition;count:number};
+export type HintRules=Record<HintKey,HintRule>;
+export type HintMode="Scalping"|"Intraday"|"Swing Trading";
+export type HintProfile={mode:HintMode;profiles:Partial<Record<HintMode,HintRules>>};
+export const defaultHintRules:HintRules={overtrading:{enabled:true,minutes:15,previous:"any",current:"any",count:3},revenge:{enabled:true,minutes:5,previous:"loss",current:"larger-loss",count:3},qtyExceed:{enabled:true,minutes:0,previous:"any",current:"loss",count:3},quick:{enabled:true,minutes:10,previous:"profit",current:"loss",count:3},lossRecovery:{enabled:true,minutes:10,previous:"loss",current:"loss",count:3}};
+export function normalizeHintRules(value?:Partial<Record<HintKey,Partial<HintRule>>>):HintRules{return Object.fromEntries(Object.entries(defaultHintRules).map(([key,fallback])=>{const v=value?.[key as HintKey];return [key,{enabled:typeof v?.enabled==="boolean"?v.enabled:fallback.enabled,minutes:key==="qtyExceed"?0:Number.isFinite(v?.minutes)?Math.min(10080,Math.max(1,Number(v!.minutes))):fallback.minutes,count:Number.isInteger(v?.count)?Math.min(50,Math.max(2,Number(v!.count))):fallback.count,previous:tradeConditions.includes(v?.previous as TradeCondition)?v!.previous:fallback.previous,current:tradeConditions.includes(v?.current as TradeCondition)?v!.current:fallback.current}];})) as HintRules;}
+export function matchesTrade(condition:TradeCondition,profit:number,previousProfit?:number){if(!Number.isFinite(profit))return false;if(condition==="any")return true;if(condition==="profit")return profit>0;if(condition==="loss")return profit<0;if(previousProfit===undefined||!Number.isFinite(previousProfit)||previousProfit>=0||profit>=0)return false;return condition==="larger-loss"?Math.abs(profit)>Math.abs(previousProfit):Math.abs(profit)<Math.abs(previousProfit);}

@@ -1,4 +1,4 @@
-export const DASHBOARD_PAGES = ["Dashboard","Journal","Analytics","Charts","Papertrading","AI Analysis","News","Daily Tracker","Mind Reset","Membership","Tutorials","E-Book Store","Blog","Settings","Help & Support","Admin Dashboard"] as const;
+export const DASHBOARD_PAGES = ["Dashboard","Journal","Analytics","Charts","Watchlist","Papertrading","AI Analysis","News","Daily Tracker","Mind Reset","Membership","Tutorials","E-Book Store","Blog","Settings","Help & Support","Admin Dashboard"] as const;
 export type DashboardRoutePage = typeof DASHBOARD_PAGES[number];
 export type DashboardRoute = {page:DashboardRoutePage;tab?:string;content?:string};
 const slug = (page:string) => page.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/-$/,"");

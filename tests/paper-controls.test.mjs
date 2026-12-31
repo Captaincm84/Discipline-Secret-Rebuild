@@ -21,20 +21,20 @@ test("all replay speeds remain ordered and slower", () => {
   assert.deepEqual([1,2,3,4].map(replayDelay),[1300,650,1300/3,325]);
 });
 test("breathing phases, countdown and cycle boundaries stay synchronized", () => {
-  assert.equal(CYCLE_MS,15000);
-  assert.deepEqual([0,4000,8000,14000,15000].map(t=>snapshotAt(t).phase),["inhale","hold","exhale","rest","inhale"]);
-  assert.deepEqual([0,4000,8000].map(t=>snapshotAt(t).countdown),[4,4,6]);
-  assert.equal(snapshotAt(7000).scale,1); assert.equal(snapshotAt(15000).cycle,2);
-  assert.equal(snapshotAt(2500).scale,snapshotAt(17500).scale);
+  assert.equal(CYCLE_MS,16000);
+  assert.deepEqual([0,5000,9000,15000,16000].map(t=>snapshotAt(t).phase),["inhale","hold","exhale","rest","inhale"]);
+  assert.deepEqual([0,5000,9000].map(t=>snapshotAt(t).countdown),[5,4,6]);
+  assert.equal(snapshotAt(7000).scale,1); assert.equal(snapshotAt(16000).cycle,2);
+  assert.equal(snapshotAt(2500).scale,snapshotAt(18500).scale);
 });
 test("breathing ring fills each phase and resets on the next cycle", () => {
   assert.deepEqual(ringProgressAt(0),[0,0,0]);
-  assert.deepEqual(ringProgressAt(6000),[1,.5,0]);
-  assert.deepEqual(ringProgressAt(11000),[1,1,.5]);
-  assert.deepEqual(ringProgressAt(14000),[1,1,1]);
-  assert.equal(snapshotAt(14999).phase,"rest");
-  assert.equal(snapshotAt(14999).scale,snapshotAt(14000).scale);
-  assert.deepEqual(ringProgressAt(15000),[0,0,0]);
+  assert.deepEqual(ringProgressAt(7000),[1,.5,0]);
+  assert.deepEqual(ringProgressAt(12000),[1,1,.5]);
+  assert.deepEqual(ringProgressAt(15000),[1,1,1]);
+  assert.equal(snapshotAt(15999).phase,"rest");
+  assert.equal(snapshotAt(15999).scale,snapshotAt(15000).scale);
+  assert.deepEqual(ringProgressAt(16000),[0,0,0]);
 });
 test("paper dashboard counts realized closing fills from the active account only", () => {
   const time = new Date(2026,11,28,12).toISOString();

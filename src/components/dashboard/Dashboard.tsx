@@ -1,3 +1,5 @@
+import {Fragment} from "react";
+import {useJournalHintSettings} from "@/lib/journal-hint-settings";
 import { useDashboardPage } from "@/lib/page-navigation";
 import {useEventReminderPreference} from "@/lib/notification-preferences";
 import {recentTradingNotices,isTradingNotice,noticeTime,tasksDueNow} from "@/lib/notification-feed";
@@ -25,11 +27,12 @@ import { JOURNAL_CHANGED_EVENT, TODO_CHANGED_EVENT, localDateKey } from "@/lib/j
 import { getJournalDayKey, useJournalReport } from "@/lib/journal-report";
 import { tradingBehaviour } from "@/lib/trading-behaviour";
 import { LatestNews } from "@/components/news/News";
+import {DailyQuotes} from "@/components/DailyQuotes";
 import { usePaperMarks } from "@/lib/paper-marks";
 import { paperAccountSummary, paperAccountCash } from "@/lib/paper-account";
 
 const navMain: [string, LucideIcon][] = [
-  ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Charts", CandlestickChart], ["Analytics", LineChart], ["AI Analysis", Layers],
+  ["Dashboard", LayoutDashboard], ["Journal", NotebookPen], ["Charts", CandlestickChart], ["Watchlist", Layers], ["Analytics", LineChart], ["AI Analysis", Layers],
   ["News", Newspaper], ["Papertrading", CandlestickChart], ["Daily Tracker", ListTodo], ["Mind Reset", Wind],
 ];
 const navMore: [string, LucideIcon][] = [
@@ -69,7 +72,7 @@ function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }
         <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain touch-pan-y"><button onClick={()=>{window.dispatchEvent(new Event("discipline-public-home"));onClose();}} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent"><ArrowLeftRight className="size-5"/>Home</button>
           {navMain.map(item)}
           <div className="my-2 border-t border-sidebar-border" />
-          {navMore.filter(([label]) => label !== "Admin Dashboard" || isAdmin).map(item)}
+          {navMore.filter(([label]) => label !== "Admin Dashboard" || isAdmin).map(row=><Fragment key={row[0]}>{item(row)}{row[0]==="Help & Support"&&<button disabled={!supabaseAuth.readSession()} onClick={()=>{onClose();void supabaseAuth.signOut();}} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent disabled:opacity-40"><LogOut className="size-5"/>Logout</button>}</Fragment>)}
         </nav>
         {accessReady && plan !== "Elite" && <button onClick={()=>{onSelect("Membership");onClose();}} className="mt-3 flex shrink-0 items-center gap-3 rounded-lg border border-warning bg-card p-3 text-left hover:bg-surface-alt">
           <Crown className="size-6 text-warning" />
@@ -101,7 +104,7 @@ const prioClass: Record<Priority, string> = {
 const newsIcon = { market: Landmark, fed: Building2, rally: Rocket };
 type HomeTask = { id: string; title: string; date: string; done: boolean; priority: Priority };
 
-type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Papertrading" | "AI Analysis" | "News" | "Daily Tracker" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
+type DashboardPage = "Dashboard" | "Journal" | "Analytics" | "Charts" | "Watchlist" | "Papertrading" | "AI Analysis" | "News" | "Daily Tracker" | "Mind Reset" | "Membership" | "Tutorials" | "E-Book Store" | "Blog" | "Settings" | "Help & Support" | "Admin Dashboard";
 
 export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, onNavigate: (page: DashboardPage) => void) => ReactNode }) {
   const {demo,setDemo}=useDemo();
@@ -146,18 +149,19 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   useEffect(() => { if (isAccessReady && active === "Admin Dashboard" && !isAdmin) setActive("Dashboard"); }, [active, isAdmin, isAccessReady, setActive]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
-  const noticeBehaviour=tradingBehaviour((noticeAccountReady?journalReport.entries:[]).filter(entry=>!entry.isSample),journalReport.source);
+  const hintSettings=useJournalHintSettings();
+  const noticeBehaviour=tradingBehaviour((noticeAccountReady?journalReport.entries:[]).filter(entry=>!entry.isSample),journalReport.source,hintSettings.rules);
   const candidates:AccountNotice[]=[];
   const entryTime=(entry:typeof journalReport.entries[number])=>{const raw=Date.parse(entry.closedAt||entry.openedAt||"");return Number.isFinite(raw)?raw:noticeTime(entry.date,entry.trade.exitTime||entry.trade.time);};
   if(!demo&&noticeAccountReady){
    for(const g of noticeBehaviour.sessions){
     const base="account:"+notificationScope+":"+g.day+":"+g.session;
     const at=Math.max(...journalReport.entries.filter(e=>g.ids.includes(e.trade.id)).map(entryTime));
-    candidates.push({scope:notificationScope,id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at 3)`,ago:g.day,tone:"text-warning",at});
+    if(hintSettings.rules.overtrading.enabled&&g.trades>=hintSettings.rules.overtrading.count&&g.ids.some(id=>noticeBehaviour.overtrading.has(id)))candidates.push({scope:notificationScope,id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at ${hintSettings.rules.overtrading.count})`,ago:g.day,tone:"text-warning",at});
     if(g.losses>=3)candidates.push({scope:notificationScope,id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss`,ago:g.day,tone:"text-loss",at});
    }
-   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.rapidOvertrading.has(e.trade.id)&&!noticeBehaviour.sessions.some(g=>g.ids.includes(e.trade.id))))candidates.push({scope:notificationScope,id:"rapid-overtrading:"+notificationScope+":"+entry.trade.id,title:"Overtrading warning: 15 minutes",sub:`${entry.trade.symbol} · Third or later entry in a rolling 15-minute window.`,ago:entry.date,tone:"text-warning",at:entryTime(entry)});
-   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id)))candidates.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Quantity ${entry.trade.qty} exceeds the latest reduced quantity baseline for this symbol and trading day; this trade closed at a loss.`,ago:entry.date,tone:"text-loss",at:entryTime(entry)});
+   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.rapidOvertrading.has(e.trade.id)&&!noticeBehaviour.sessions.some(g=>g.ids.includes(e.trade.id))))candidates.push({scope:notificationScope,id:"rapid-overtrading:"+notificationScope+":"+entry.trade.id,title:`Overtrading warning: ${hintSettings.rules.overtrading.minutes} minutes`,sub:`${entry.trade.symbol} · ${hintSettings.rules.overtrading.count} or later entry in a rolling ${hintSettings.rules.overtrading.minutes}-minute window.`,ago:entry.date,tone:"text-warning",at:entryTime(entry)});
+   for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id)))candidates.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Quantity ${entry.trade.qty} exceeds the latest reduced quantity baseline for this symbol and trading day; this trade matches your saved result filters.`,ago:entry.date,tone:"text-loss",at:entryTime(entry)});
   }
   const noticeStoreKey="smm:account-notices:v2:"+encodeURIComponent(notificationScope);
   const [noticeCache,setNoticeCache]=useState<Record<string,AccountNotice[]>>({});
@@ -311,7 +315,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
         <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>
           <div className="header-leading flex items-center gap-2">
             <button className="rounded-md p-2 hover:bg-card lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu className="size-5" /></button>
-            <label className="header-demo-toggle flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button><span className={demo?"demo-title-active text-info":undefined}>Demo</span></label>
+            <label className="header-demo-toggle flex shrink-0 items-center gap-2 text-xs font-medium"><button role="switch" aria-checked={demo} aria-label="Demo mode" onClick={()=>{setNotifOpen(false);setDemo(!demo);}} className={cn("relative h-5 w-9 rounded-full transition-colors",demo?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform",demo?"left-4.5":"left-0.5")}/></button><span className={demo?"demo-title-active text-info":undefined}>Demo</span></label>{active==="Journal"&&<button onClick={()=>window.dispatchEvent(new Event("discipline-journal-export"))} className="hidden shrink-0 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-card sm:inline-flex">Export CSV</button>}
             {isPreview && !demo && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
             {showAccountSelector&&<div className="desktop-account-selector hidden min-w-0 text-xs sm:block">{accountSelector}</div>}
           </div>
@@ -359,6 +363,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
         {active === "Dashboard" ? (
         <main key={demo?"demo":"live"} className="dashboard-overview space-y-4 p-4 lg:px-12 xl:px-[84px] lg:py-5"><DemoBoundary>
+          <DailyQuotes/>
           <section>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Papertrading P&amp;L</h2>

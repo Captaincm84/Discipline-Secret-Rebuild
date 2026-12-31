@@ -1,3 +1,4 @@
+import {normalizeHintRules,matchesTrade,type HintRules,type HintKey} from "./hint-rules.ts";
 import type { JournalReportEntry } from "./journal-report";
 export const QUICK_TRADE_MINUTES = 10;
 export const LOSS_RECOVERY_MINUTES = 10;
@@ -14,7 +15,8 @@ function manualTime(date: string, time: string): number {
   if (h > 23 || mins > 59 || sec > 59) return NaN;
   return new Date(`${date}T${String(h).padStart(2,"0")}:${m[2]}:${String(sec).padStart(2,"0")}`).getTime();
 }
-export function tradingBehaviour(entries: JournalReportEntry[], source: "manual" | "mt5") {
+export function tradingBehaviour(entries: JournalReportEntry[], source: "manual" | "mt5", options?:HintRules) {
+  const rules=normalizeHintRules(options);
   const timed = entries.map(e => {
     const stamp = source === "mt5" ? Date.parse(e.openedAt || "") : manualTime(e.date, e.trade.time);
     let closed = source === "mt5" ? Date.parse(e.closedAt || "") : manualTime(e.date, e.trade.exitTime || "");
@@ -34,11 +36,10 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     const quantity = Number(current.e.trade.qty);
     if (previous) {
       const entryGap = current.stamp - previous.stamp;
-      const bothLost = previous.e.trade.profit < 0 && current.e.trade.profit < 0;
-      const previousLoss = Math.abs(previous.e.trade.profit), currentLoss = Math.abs(current.e.trade.profit);
-      if (bothLost && entryGap >= 0 && entryGap < REVENGE_MINUTES * 60000 && currentLoss > previousLoss) revenge.add(current.e.trade.id);
-      else if (bothLost && entryGap >= 0 && entryGap < LOSS_RECOVERY_MINUTES * 60000) lossRecovery.add(current.e.trade.id);
-      else if (previous.e.trade.profit > 0 && current.e.trade.profit < 0 && entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000) quick.add(current.e.trade.id);
+      const matches=(key:HintKey)=>{const rule=rules[key];return rule.enabled&&entryGap>=0&&entryGap<rule.minutes*60000&&matchesTrade(rule.previous,previous.e.trade.profit)&&matchesTrade(rule.current,current.e.trade.profit,previous.e.trade.profit);};
+      if (matches("revenge")) revenge.add(current.e.trade.id);
+      else if (matches("lossRecovery")) lossRecovery.add(current.e.trade.id);
+      else if (matches("quick")) quick.add(current.e.trade.id);
     }
     if (symbol && Number.isFinite(quantity) && quantity > 0) {
       // Journal dates respect the selected reset time. Never share a baseline across days or symbols.
@@ -46,11 +47,11 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
       const prior = quantities.get(key);
       // Any reduction establishes the latest minimum, even if an older trade was smaller.
       const baseline = !prior || quantity < prior.previous ? quantity : prior.baseline;
-      if (prior && current.e.trade.profit < 0 && quantity > baseline) qtyExceed.add(current.e.trade.id);
+      if (prior && rules.qtyExceed.enabled && matchesTrade(rules.qtyExceed.current,current.e.trade.profit,previous?.e.trade.profit) && matchesTrade(rules.qtyExceed.previous,previous?.e.trade.profit??0) && quantity > baseline) qtyExceed.add(current.e.trade.id);
       quantities.set(key,{baseline,previous:quantity});
     }
-    while (current.stamp - timed[first].stamp > OVERTRADING_MINUTES * 60000) first++;
-    if (i - first + 1 >= OVERTRADING_TRADE_LIMIT) {
+    while (current.stamp - timed[first].stamp > rules.overtrading.minutes * 60000) first++;
+    if (rules.overtrading.enabled && i - first + 1 >= rules.overtrading.count && matchesTrade(rules.overtrading.current,current.e.trade.profit,previous?.e.trade.profit) && matchesTrade(rules.overtrading.previous,previous?.e.trade.profit??0)) {
       rapidOvertrading.add(current.e.trade.id);
       overtrading.add(current.e.trade.id);
     }
@@ -59,7 +60,7 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     if (entryDay && ["London","New York","Tokyo"].includes(session)) {
       const key = entryDay + ":" + session, count = (sessionCounts.get(key) || 0) + 1;
       sessionCounts.set(key,count);
-      if (count >= SESSION_TRADE_LIMIT) overtrading.add(current.e.trade.id);
+      if (rules.overtrading.enabled && count >= rules.overtrading.count && matchesTrade(rules.overtrading.current,current.e.trade.profit,previous?.e.trade.profit) && matchesTrade(rules.overtrading.previous,previous?.e.trade.profit??0)) overtrading.add(current.e.trade.id);
     }
   }
   const groups = new Map<string, { session: string; day: string; trades: number; losses: number; loss: number; ids: number[] }>();
@@ -72,6 +73,6 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     if (e.trade.profit < 0) { g.losses++; g.loss += Math.abs(e.trade.profit); }
     groups.set(key, g);
   }
-  const sessions = [...groups.values()].filter(g => g.trades >= SESSION_TRADE_LIMIT || g.losses >= SESSION_LOSS_LIMIT).sort((a,b) => b.day.localeCompare(a.day));
+  const sessions = [...groups.values()].filter(g => rules.overtrading.enabled && g.trades >= rules.overtrading.count || g.losses >= SESSION_LOSS_LIMIT).sort((a,b) => b.day.localeCompare(a.day));
   return { quick, lossRecovery, revenge, overtrading, rapidOvertrading, qtyExceed, sessions };
 }

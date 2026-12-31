@@ -1,3 +1,4 @@
+import type {HintProfile} from "./hint-rules";
 import {useTrackerAccess,requestTrackerAccess} from "./tracker-access";
 import {hasTrackerChanges,withoutTrackerChanges} from "./tracker-trial";
 import {useDemo,demoWorkspace} from "./demo";
@@ -12,6 +13,8 @@ import type { MarketEvent } from "./market-events";
 import type { ForwardEvaluation } from "./forward-evaluation";
 
 type Workspace = {
+  hintProfiles?:Record<string,HintProfile>;
+  watchlist?:Array<{id:string;symbol:string;market:"India"|"US Stocks"|"Forex"|"Crypto";group:string}>;
   paperLedgers?: Record<string, PaperLedger>;
   paperTradeGuards?: Record<string, { entry: number; quantity: number; stop: number; target: number; side?: "Buy" | "Sell"; replayTime?: string }>;
   paperPendingEntries?: Record<string, { entry: number; stop: number; target: number; quantity: number; kind: "Limit" | "Stop"; side?: "Buy" | "Sell"; replayTime?: string }>;

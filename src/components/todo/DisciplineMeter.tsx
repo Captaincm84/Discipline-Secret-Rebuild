@@ -1,3 +1,4 @@
+import {useJournalHintSettings} from "@/lib/journal-hint-settings";
 import {useEffect,useRef} from "react";
 import {isActiveTrackerHabit} from "@/lib/tracker-habits";
 import { CircleAlert } from "lucide-react";
@@ -21,9 +22,10 @@ export function DisciplineMeter({date}:{date:string}) {
  const habits=(data.habits||[]) as Array<{date:string;type:string;title:string}>;
  const dayTasks=tasks.filter(t=>t.date===date), dayHabits=habits.filter(h=>h.date===date&&isActiveTrackerHabit(h.title));
  const entries=report.entries.filter(e=>(demo||!e.isSample)&&e.date===date);
- const behaviour=tradingBehaviour(entries,report.source);
+ const hintSettings=useJournalHintSettings();
+ const behaviour=tradingBehaviour(entries,report.source,hintSettings.rules);
  const flags=new Set([...behaviour.quick,...behaviour.lossRecovery,...behaviour.revenge,...behaviour.overtrading,...behaviour.qtyExceed]);
- const status=disciplineScore({tasksDone:dayTasks.filter(t=>t.done).length,tasksTotal:dayTasks.length,water:data.water?.[date]?.count||0,waterGoal:data.water?.[date]?.goal||8,exercise:data.exercise?.[date]||0,goodHabits:dayHabits.filter(h=>h.type==="Good").length,badHabits:dayHabits.filter(h=>h.type==="Bad").length,trades:entries.length,reviewFlags:flags.size,rules:dayHabits.filter(h=>h.type==="Good").length,mistakes:dayHabits.filter(h=>h.type==="Bad").length,overallProfit:report.entries.filter(e=>demo||!e.isSample).reduce((n,e)=>n+e.trade.profit,0),dailyProfit:entries.reduce((n,e)=>n+e.trade.profit,0),overtrading:behaviour.overtrading.size>0||behaviour.sessions.length>0,qtyExceed:behaviour.qtyExceed.size>0||entries.some(e=>/qty exceed/i.test(e.trade.correction))});
+ const status=disciplineScore({tasksDone:dayTasks.filter(t=>t.done).length,tasksTotal:dayTasks.length,water:data.water?.[date]?.count||0,waterGoal:data.water?.[date]?.goal||8,exercise:data.exercise?.[date]||0,goodHabits:dayHabits.filter(h=>h.type==="Good").length,badHabits:dayHabits.filter(h=>h.type==="Bad").length,trades:entries.length,reviewFlags:flags.size,rules:dayHabits.filter(h=>h.type==="Good").length,mistakes:dayHabits.filter(h=>h.type==="Bad").length,overallProfit:report.entries.filter(e=>demo||!e.isSample).reduce((n,e)=>n+e.trade.profit,0),dailyProfit:entries.reduce((n,e)=>n+e.trade.profit,0),overtrading:behaviour.overtrading.size>0,qtyExceed:behaviour.qtyExceed.size>0||entries.some(e=>/qty exceed/i.test(e.trade.correction))});
  const missing=journalFillWarnings(entries.map(e=>e.trade));
  const warning=missing.map(x=>`${x.key === "confirmation"?"Confirmations":x.key === "correction"?"Corrections":"Reason"}: ${Math.round(x.rate*100)}% filled`).join(" · ");
  const colors=["#9f2437","#e44e39","#f49d42","#ebcd32","#72ce3e","#22b56b"];

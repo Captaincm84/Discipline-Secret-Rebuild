@@ -1,0 +1,2 @@
+import {quoteBatch,selectDailyQuotes} from "../server/daily-quotes.mjs";
+export default async function handler(req,res){if(req.method!=="GET")return res.status(405).json({error:"Method not allowed"});const date=String(req.query?.date||"");if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+"T12:00:00Z")))return res.status(400).json({error:"Invalid date"});res.setHeader("Cache-Control","public, s-maxage=86400, stale-while-revalidate=3600");return res.status(200).json({date,quotes:selectDailyQuotes(await quoteBatch(),date)});}

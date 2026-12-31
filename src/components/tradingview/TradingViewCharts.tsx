@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 
 type Plan = "Free" | "Pro" | "Elite";
-type ChartSettings = { symbol: string; interval: string };
+type ChartSettings = { symbol: string; interval: string; indicators: string[] };
 const plans: { name: Plan; charts: number; note: string }[] = [
   { name: "Free", charts: 1, note: "1 chart" },
   { name: "Pro", charts: 2, note: "2 charts" },
@@ -30,7 +30,7 @@ const intervals = [
   ["240", "4 hours"], ["D", "1 day"], ["W", "1 week"],
 ] as const;
 
-function TradingViewEmbed({ symbol, interval }: ChartSettings) {
+function TradingViewEmbed({ symbol, interval, indicators }: ChartSettings) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -57,6 +57,10 @@ function TradingViewEmbed({ symbol, interval }: ChartSettings) {
       locale: "en",
       allow_symbol_change: true,
       calendar: false,
+      gridColor: "rgba(0, 0, 0, 0)",
+      studies: indicators.map(id=>id==="MAExp@tv-basicstudies"?{id,inputs:{length:44}}:{id}),
+      studies_overrides: {"moving average exponential.length":44},
+      overrides:{"paneProperties.vertGridProperties.visible":false,"paneProperties.horzGridProperties.visible":false},
       hide_side_toolbar: true,
       hide_top_toolbar: false,
       hide_legend: true,
@@ -85,7 +89,7 @@ function TradingViewEmbed({ symbol, interval }: ChartSettings) {
       if (iframeTimer) window.clearTimeout(iframeTimer);
       container.replaceChildren();
     };
-  }, [symbol, interval, revision]);
+  }, [symbol, interval, indicators.join(","), revision]);
 
   return <div className="relative h-[300px] w-full overflow-hidden bg-[#0f172a] sm:h-[340px] xl:h-[370px]">
     <button type="button" onClick={()=>setRevision(value=>value+1)} aria-label="Close chart search" title="Close chart search" className="absolute right-2 top-12 z-20 grid size-8 place-items-center rounded-md border border-border bg-card text-foreground shadow hover:bg-surface-alt"><X className="size-4"/></button>
@@ -97,6 +101,7 @@ function TradingViewEmbed({ symbol, interval }: ChartSettings) {
 }
 
 function ChartCard({ number }: { number: number }) {
+  const [indicators,setIndicators]=useState(["MAExp@tv-basicstudies"]);
   const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
     if (!fullscreen) return;
@@ -114,6 +119,7 @@ function ChartCard({ number }: { number: number }) {
     className={fullscreen ? "fixed inset-0 z-[110] flex flex-col overflow-auto bg-card p-3 sm:p-5" : "min-w-0 overflow-hidden rounded-lg border border-border bg-card"}>
     <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border p-2">
       <div className="flex flex-wrap items-center gap-2">
+        <details className="relative"><summary className="cursor-pointer rounded-md border border-border px-2 py-1.5 text-xs">Indicators</summary><div className="absolute left-0 top-full z-40 mt-1 w-44 space-y-3 rounded-lg border border-border bg-card p-3 shadow-xl">{[["MAExp@tv-basicstudies","EMA 44"],["RSI@tv-basicstudies","RSI"],["StochasticRSI@tv-basicstudies","Stochastic RSI"]].map(([id,label])=><label key={id} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={indicators.includes(id)} onChange={e=>setIndicators(old=>e.target.checked?[...old,id]:old.filter(x=>x!==id))}/>{label}</label>)}</div></details>
         <button type="button" onClick={()=>setFullscreen(value=>!value)} aria-label={fullscreen ? `Exit Full Screen ${number}` : `Full Screen ${number}`} title={fullscreen ? "Exit Full Screen" : "Full Screen"} className="rounded-md border border-border bg-background p-2 hover:bg-surface-alt">
           {fullscreen ? <Minimize2 className="size-4"/> : <Maximize2 className="size-4"/>}
         </button>
@@ -122,7 +128,7 @@ function ChartCard({ number }: { number: number }) {
       </div>
     </div>
     <div className={fullscreen ? "min-h-0 flex-1" : undefined}>
-      <TradingViewEmbed symbol={symbol} interval={interval}/>
+      <TradingViewEmbed symbol={symbol} interval={interval} indicators={indicators}/>
     </div>
   </section>;
   return fullscreen ? <><div className="min-h-[300px]" aria-hidden="true"/>{createPortal(card, document.body)}</> : card;
