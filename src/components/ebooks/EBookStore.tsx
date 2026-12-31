@@ -17,10 +17,7 @@ const books: Book[] = [
 ];
 
 function Cover({ book, index }: { book: Book; index: number }) {
-  const id = `cover-${index}`;
   return <div className="relative flex aspect-[4/3] items-end overflow-hidden p-3" style={{ background: `radial-gradient(ellipse at 75% 30%, ${book.palette[1]}88, transparent 46%), linear-gradient(150deg, ${book.palette[0]}, #071324 78%)` }}>
-    <div className="absolute inset-0 opacity-30" style={{ backgroundImage: "linear-gradient(#9dc7ff20 1px, transparent 1px), linear-gradient(90deg, #9dc7ff20 1px, transparent 1px)", backgroundSize: "16px 16px" }}/>
-    <svg aria-hidden="true" viewBox="0 0 120 150" className="absolute inset-x-0 bottom-0 h-3/4 w-full opacity-60" preserveAspectRatio="none"><defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={book.palette[1]} stopOpacity=".65"/><stop offset="1" stopColor={book.palette[1]} stopOpacity="0"/></linearGradient></defs><polygon points="0,138 16,117 33,124 53,91 69,102 90,50 120,21 120,150 0,150" fill={`url(#${id})`}/><polyline points="0,138 16,117 33,124 53,91 69,102 90,50 120,21" fill="none" stroke={book.palette[1]} strokeWidth="2"/></svg>
     <span className="absolute left-2 top-2 rounded border border-white/20 bg-black/20 px-1.5 py-0.5 text-[8px] font-bold tracking-[.16em] text-white/80">{book.label}</span><BookOpen className="absolute right-2 top-2 size-4" style={{ color: book.palette[1] }}/>
     <div className="relative w-full border-l-2 pl-2.5" style={{ borderColor: book.palette[1] }}><p className="whitespace-pre-line text-sm font-black uppercase leading-[1.08] tracking-tight text-white drop-shadow-lg sm:text-base">{book.art}</p><p className="mt-2 text-[7px] font-semibold tracking-[.2em] text-white/70">DISCIPLINE TRADER</p></div>
     <span className="absolute bottom-2 right-2 size-2 rounded-full" style={{ background: book.palette[1] }}/>

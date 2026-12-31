@@ -11,16 +11,22 @@ export function paperAccountCash(ledgers: Record<string, PaperLedger> | undefine
     .reduce((sum, [, ledger])=>sum + ledger.cash - PAPER_CAPITAL, 0);
 }
 
+export function paperBuyingPower(ledgers:Record<string,PaperLedger>|undefined,key:string,price:number,marks:Record<string,number>={}){
+  if(!Number.isFinite(price)||price<=0)return 0;
+  const venue=key.split(":")[0] as PaperVenue;
+  const shortValue=Object.entries(ledgers||{}).filter(([id,l])=>id.startsWith(venue+":")&&l.units<0)
+    .reduce((sum,[id,l])=>sum+Math.abs(l.units)*(id===key?price:marks[id]||l.fills.at(-1)?.price||0),0);
+  return Math.max(0,paperAccountCash(ledgers,venue)-2*shortValue);
+}
+
 export function applyAccountPaperFill(ledgers: Record<string, PaperLedger> | undefined, key: string, fill: PaperFill,
   marks: Record<string, number> = {}, options: { allowShort?: boolean } = {}) {
   const venue = key.split(":")[0] as PaperVenue;
   const ledger = ledgers?.[key] || createPaperLedger(PAPER_CAPITAL);
   const cash = paperAccountCash(ledgers, venue);
-  const shortValue = Object.entries(ledgers || {}).filter(([id,l])=>id.startsWith(venue + ":") && l.units < 0)
-    .reduce((sum,[id,l])=>sum + Math.abs(l.units) * (id === key ? fill.price : marks[id] || l.fills.at(-1)?.price || 0), 0);
   const reducing = (ledger.units > 0 && fill.side === "Sell" && fill.quantity <= ledger.units) ||
     (ledger.units < 0 && fill.side === "Buy" && fill.quantity <= -ledger.units);
-  if (!reducing && fill.quantity * fill.price + (fill.fee || 0) > cash - 2 * shortValue)
+  if (!reducing && fill.quantity * fill.price + (fill.fee || 0) > paperBuyingPower(ledgers,key,fill.price,marks))
     throw Error("Insufficient shared paper buying power.");
   // Closing a short can realize a loss beyond available cash. Preserve the
   // resulting debit in the account instead of preventing a risk-reducing exit.

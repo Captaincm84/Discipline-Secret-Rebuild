@@ -18,8 +18,6 @@ const articles: Article[] = [
 
 function ArticleArt({ article, index }: { article: Article; index: number }) {
   return <div className="relative flex aspect-[16/9] items-end overflow-hidden p-3" style={{ background: `radial-gradient(ellipse at ${68 - index * 3}% ${30 + index * 3}%, ${article.accent}88, transparent 43%), linear-gradient(145deg, #061222, #0d2038 60%, #071326)` }}>
-    <div className="absolute inset-0 opacity-25" style={{ backgroundImage: "linear-gradient(#8cb8ee24 1px, transparent 1px), linear-gradient(90deg, #8cb8ee24 1px, transparent 1px)", backgroundSize: "22px 22px" }}/>
-    <svg aria-hidden="true" viewBox="0 0 320 120" className="absolute inset-x-0 bottom-0 h-4/5 w-full opacity-60" preserveAspectRatio="none"><polyline points="0,105 28,80 55,91 83,63 110,75 137,55 164,70 192,36 219,51 246,21 273,38 320,7" fill="none" stroke={article.accent} strokeWidth="2" vectorEffect="non-scaling-stroke"/><polygon points="0,105 28,80 55,91 83,63 110,75 137,55 164,70 192,36 219,51 246,21 273,38 320,7 320,120 0,120" fill={article.accent} opacity=".13"/></svg>
     <span className="absolute left-2.5 top-2.5 rounded-full border px-2 py-0.5 text-[9px] font-semibold" style={{ borderColor: `${article.accent}80`, background: `${article.accent}20`, color: article.accent }}>{article.category}</span><span className="relative whitespace-pre-line text-xl font-black leading-[.95] tracking-tight text-white drop-shadow-lg sm:text-2xl">{article.visual}</span>
   </div>;
 }

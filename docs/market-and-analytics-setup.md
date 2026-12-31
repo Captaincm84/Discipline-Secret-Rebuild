@@ -25,6 +25,8 @@ The free ZenQuotes feed requires attribution: the long attribution is reduced to
 ## Google account selection and chart dialogs
 The Google OAuth request explicitly includes `prompt=select_account` on desktop and mobile. Google controls the final account chooser UI; an existing browser account can still affect its presentation. The PKCE and callback origin flow remains in place.
 
-Chart search, indicator selection and chart style/timeframe controls use local UI with Close, outside-click, iframe-focus and Escape dismissal. The embedded top toolbar and legend are hidden to avoid duplicate symbol/OHLC text and unmanaged native search dialogs. Chart branding remains part of the free TradingView widget.
+Charts are restored to their earlier TradingView toolbar and indicator controls. The added Candles/Bars/Line/Area dropdown has been removed. Chart branding remains part of the free TradingView widget.
 
-Watchlist numeric cells align right in fixed columns and display two decimal places, including compact volumes. Calculations and feed values keep their original precision.
+Watchlist numeric cells align right in fixed compact columns. Non-Forex prices, changes, percentages and compact volumes display two decimal places. Forex prices retain market precision (5 decimals for pairs, 3 for JPY, 2 for metals) so real tick movements remain visible. Forex reads the selected broker account independently of the Journal source; Auto uses the latest synced account. Stale quotes stay explicitly flagged. Calculations and feed values keep their original precision.
+
+Papertrading market orders can add to an existing long/short position within shared account buying power. The guard quantity and weighted entry update for the total position. Stop orders remain entry orders for a flat position; the toggle returns to Market after a pending fill. No fixed small quantity cap is imposed; buying power, price and open units govern sizing.

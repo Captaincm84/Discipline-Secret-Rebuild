@@ -15,3 +15,10 @@ export function parseCryptoTick(message:unknown,allowed:string[]){
 
 export function formatWatchNumber(value?:number|null){return value===undefined||value===null||!Number.isFinite(value)?"—":value.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});}
 export function formatWatchVolume(value?:number|null){return value===undefined||value===null||!Number.isFinite(value)?"—":Intl.NumberFormat("en",{notation:"compact",minimumFractionDigits:2,maximumFractionDigits:2}).format(value);}
+
+export function formatWatchPrice(value:number|null|undefined,market:WatchMarket,symbol:string){
+ if(market!=="Forex")return formatWatchNumber(value);
+ if(value===null||value===undefined||!Number.isFinite(value))return "—";
+ const digits=/^(XAU|XAG)/i.test(symbol)?2:/JPY/i.test(symbol)?3:5;
+ return value.toLocaleString("en-IN",{minimumFractionDigits:digits,maximumFractionDigits:digits});
+}

@@ -8,7 +8,7 @@ import { useAccountWorkspace } from "@/lib/account-workspace";
 import { applyPaperFill, createPaperLedger } from "@/lib/paper-ledger";
 import { paperPnl, paperFillResults } from "@/lib/paper-pnl";
 import { usePaperMarks } from "@/lib/paper-marks";
-import { activePaperVenue, applyAccountPaperFill, paperAccountCash, PAPER_CAPITAL } from "@/lib/paper-account";
+import { activePaperVenue, applyAccountPaperFill, paperAccountCash, paperBuyingPower, PAPER_CAPITAL } from "@/lib/paper-account";
 import { entryTriggered, validPaperLevels, replayDelay } from "@/lib/paper-order";
 import { useTabSwipe } from "@/lib/tab-swipe";
 import { loadCryptoSymbol, loadCryptoSymbolHistory, marketIntervals, type MarketInterval } from "@/lib/crypto-market-data";
@@ -189,6 +189,8 @@ export function TradingSimulatorPage() {
   const accountPositions = marks.positions.filter(p => p.key.startsWith(venue + ":"));
   const accountCash = paperAccountCash(data.paperLedgers, venue);
   const accountMarks = Object.fromEntries(marks.positions.map(p=>[p.key, p.key === id && mark > 0 ? mark : p.mark]));
+  const buyingPower=paperBuyingPower(data.paperLedgers,id,mark,accountMarks);
+  const maxOpenQuantity=mark>0?buyingPower/mark:0;
   const equity = accountCash + accountPositions.reduce((sum, p) => sum + p.ledger.units * accountMarks[p.key], 0);
   const accountValue = equity - accountCash;
   const accountRealized = accountPositions.reduce((sum, p) => sum + p.realized, 0);
@@ -275,7 +277,7 @@ export function TradingSimulatorPage() {
               if (!validPaperLevels(side, price, pending.stop, pending.target)) throw Error("Entry moved beyond the configured stop or target. Cancel and review the order.");
               const next = applyAccountPaperFill(data.paperLedgers, id, { side, quantity: pending.quantity, price, time: new Date().toISOString(), kind: pending.kind, model: "Close" }, accountMarks, { allowShort: side === "Sell" });
               update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: { ...data.paperTradeGuards, [id]: { entry: price, quantity: pending.quantity, stop: pending.stop, target: pending.target, side } }, paperPendingEntries: Object.fromEntries(Object.entries(data.paperPendingEntries || {}).filter(([key]) => key !== id)) });
-              setMessage("Planned paper entry filled at the current quote.");
+              setStopOrder(false);setMessage("Planned paper entry filled at the current quote.");
             } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Paper entry could not be filled."); }
             return;
           }
@@ -316,7 +318,7 @@ export function TradingSimulatorPage() {
           update({ paperLedgers: { ...data.paperLedgers, [id]: next },
             paperTradeGuards: { ...data.paperTradeGuards, [id]: { entry: price, quantity: pending.quantity, stop: pending.stop, target: pending.target, side, replayTime: candle.time } },
             paperPendingEntries: Object.fromEntries(Object.entries(data.paperPendingEntries || {}).filter(([key]) => key !== id)) });
-          setMessage("Replay entry filled.");
+          setStopOrder(false);setMessage("Replay entry filled.");
         } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Replay entry could not be filled."); }
       }
     }
@@ -346,16 +348,17 @@ export function TradingSimulatorPage() {
     try {
       if (!Number.isFinite(qty) || qty <= 0) throw Error("Enter a quantity greater than zero.");
       const closing = (ledger.units > 0 && side === "Sell") || (ledger.units < 0 && side === "Buy");
-      if (ledger.units && !closing) throw Error("Close the existing position before opening another.");
       if (closing && qty > Math.abs(ledger.units)) throw Error("Quantity exceeds the open position.");
       if (!closing && pending) throw Error("Cancel the pending entry before opening another position.");
-      let stop = plan.stop, target = plan.target;
+      let stop = guard&&!plan.levelsEdited?guard.stop:plan.stop, target = guard&&!plan.levelsEdited?guard.target:plan.target;
       if (!closing && side === "Sell" && !plan.levelsEdited && stop < plan.entry && target > plan.entry) {
         stop = 2 * plan.entry - stop; target = 2 * plan.entry - target;
       }
       if (!closing && !validPaperLevels(side, plan.entry, stop, target))
         throw Error("Set SL and TP below/above entry for Buy, or above/below entry for Sell.");
       if (!closing && stopOrder) {
+        if(Math.abs(ledger.units)>1e-10)throw Error("Turn off Stop order to add to the current position.");
+        if(qty*plan.entry>paperBuyingPower(data.paperLedgers,id,plan.entry,accountMarks))throw Error("Insufficient shared paper buying power.");
         if (!plan.entryEdited || (side === "Buy" ? plan.entry <= mark : plan.entry >= mark)) throw Error("For a Buy stop, set Entry above the current price. For a Sell stop, set it below.");
         if (!isCrypto && !isMt5 && replayIndex === null) throw Error("Pending entries require a live quote or replay.");
         update({ paperPendingEntries: { ...data.paperPendingEntries, [id]: { entry: plan.entry, stop, target, quantity: qty,
@@ -366,7 +369,7 @@ export function TradingSimulatorPage() {
       const replayTime = replayIndex === null ? undefined : candles[replayIndex]?.time;
       const next = applyAccountPaperFill(data.paperLedgers, id, { side, quantity: qty, price: mark, time: replayTime || new Date().toISOString(), kind: "Manual", model: "Close" }, accountMarks, { allowShort: side === "Sell" && !closing });
       const nextGuards = { ...(data.paperTradeGuards || {}) };
-      if (!closing) nextGuards[id] = { entry: mark, quantity: qty, stop, target, side, replayTime };
+      if (!closing) nextGuards[id] = { entry: paperPnl(next,mark).averageEntry, quantity: Math.abs(next.units), stop, target, side, replayTime };
       else if (Math.abs(next.units) > 1e-10 && nextGuards[id]) nextGuards[id] = { ...nextGuards[id], quantity: Math.abs(next.units) };
       else delete nextGuards[id];
       update({ paperLedgers: { ...data.paperLedgers, [id]: next }, paperTradeGuards: nextGuards });
@@ -449,7 +452,7 @@ export function TradingSimulatorPage() {
       <section className="flex h-full min-w-0 flex-col rounded-xl border border-border bg-card p-4"><h2 className="font-semibold">Paper account · {symbol}</h2><SummaryCards columns="" items={[{label:"Account equity",value:money(equity),color:"text-sky-400"},{label:"Open units · symbol",value:money(ledger.units),color:"text-sky-400"},{label:"Realized P&L",value:money(accountRealized),color:pnlTone(accountRealized)},{label:"Running P&L",value:money(accountRunning),color:pnlTone(accountRunning)}]}/>
 
       <div className="mt-4 grid grid-cols-2 items-end gap-3">
-        <label className="text-xs text-muted-foreground">Quantity<input disabled={demo} value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0.000001" step="any" className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/></label>
+        <label className="text-xs text-muted-foreground">Quantity<input aria-label="Paper quantity" disabled={demo} value={quantity} onChange={e=>setQuantity(e.target.value)} type="number" min="0" step="any" className="mt-1 block w-full rounded-md border border-border bg-background px-2 py-2 text-sm"/></label>
         {(["entry","stop","target"] as const).map(level=><label key={level} className="text-xs text-muted-foreground">{level==="entry"?"Entry":level==="stop"?"Stop Loss":"Take Profit"}
           <input aria-label={level==="entry"?"Entry price":level==="stop"?"Stop loss price":"Take profit price"} type="number" min="0.00000001" step="any" disabled={demo || Boolean(pending)||(level==="entry"&&(Boolean(guard)||!stopOrder))} value={levelDrafts[level]??String(Number(levels[level].toPrecision(10)))}
             onChange={event=>setLevelDrafts(current=>({...current,[level]:event.target.value}))} onBlur={()=>{const draft=levelDrafts[level];if(draft!==undefined)moveLevel(level,Number(draft));setLevelDrafts(current=>({...current,[level]:undefined}));}}
@@ -457,11 +460,12 @@ export function TradingSimulatorPage() {
         </label>)}
 
       </div>
-      <div className="mt-3 flex items-center gap-2"><ShieldCheck className="size-3.5 text-info"/><span className="text-xs text-muted-foreground">Stop order</span><button type="button" role="switch" aria-label="Stop order" aria-checked={stopOrder} disabled={demo || Boolean(pending)||Boolean(ledger.units)} onClick={()=>setStopOrder(value=>!value)} className={`relative h-5 w-9 rounded-full transition-colors disabled:opacity-50 ${stopOrder?"bg-sky-500":"bg-muted"}`}><span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${stopOrder?"left-0.5 translate-x-4":"left-0.5"}`}/></button><span className="text-xs text-muted-foreground">{stopOrder?"Wait for entry price":"Market · current price"}</span></div>
+      <div className="mt-3 flex items-center gap-2"><ShieldCheck className="size-3.5 text-info"/><span className="text-xs text-muted-foreground">Stop order</span><button type="button" role="switch" aria-label="Stop order" aria-checked={stopOrder} disabled={demo || Boolean(pending)} onClick={()=>setStopOrder(value=>!value)} className={`relative h-5 w-9 rounded-full transition-colors disabled:opacity-50 ${stopOrder?"bg-sky-500":"bg-muted"}`}><span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${stopOrder?"left-0.5 translate-x-4":"left-0.5"}`}/></button><span className="text-xs text-muted-foreground">{stopOrder?"Wait for entry price":"Market · current price"}</span></div>
+      <p className="mt-2 text-[11px] text-muted-foreground">Buying power <span className="text-info">{money(buyingPower)}</span> · Max new quantity <span className="text-info">{maxOpenQuantity.toLocaleString("en-IN",{maximumFractionDigits:8})}</span></p>
       {orderError&&<p role="alert" className="mt-3 text-xs font-semibold text-loss">{orderError}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button disabled={demo || !last || !canTrade || ledger.units>0} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
-        <button disabled={demo || !last || !canTrade || ledger.units<0} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
+        <button disabled={demo || !last || !canTrade} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
+        <button disabled={demo || !last || !canTrade} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
         <button disabled={demo || !last || !canTrade || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Exit</button>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">

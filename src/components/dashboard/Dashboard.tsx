@@ -112,7 +112,6 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const [notifOpen, setNotifOpen] = useState(false);
   const [demoAttempt,setDemoAttempt]=useState(0);
   useEffect(()=>{if(!demo){setDemoAttempt(0);return;}const warn=()=>{setDemoAttempt(Date.now());setNotifOpen(true);setProfileOpen(false);setRangeOpen(false);};window.addEventListener("discipline-demo-readonly",warn);return()=>window.removeEventListener("discipline-demo-readonly",warn);},[demo]);
-  const [readNotices,setReadNotices]=useState<Set<string>>(()=>new Set());
   const workspace = useAccountWorkspace();
   const journalReport = useJournalReport();
   const activeNoticeAccount=journalReport.source==="mt5"?(journalReport.selectedAccountId||journalReport.mt5Account?.id||""):"";
@@ -196,7 +195,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     window.addEventListener("discipline-alert",receive);
     return()=>window.removeEventListener("discipline-alert",receive);
   },[demo,notificationScope,activeNoticeAccount,noticeStoreKey]);
-  const unread=notices.filter(n=>!readNotices.has(n.id)).length;
+  const noticeCount=notices.length;
 
   useEffect(()=>{
     if (!eventAlertsEnabled || demo) return;
@@ -323,20 +322,16 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               <button aria-label="Notifications" onClick={() => { setNotifOpen(!notifOpen); setRangeOpen(false); setProfileOpen(false); }}
                 className="relative rounded-full p-2 hover:bg-card">
                 <Bell className="size-5" />
-                {unread > 0 && <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-loss text-[10px] font-semibold">{unread}</span>}
+                {noticeCount > 0 && <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-loss text-[10px] font-semibold">{noticeCount}</span>}
               </button>
               {notifOpen && (
                 <div className={cn("fixed right-3 top-14 mt-1 w-[min(320px,calc(100vw-1.5rem))] max-h-[65vh] overflow-y-auto rounded-md border bg-popover shadow-lg sm:absolute sm:right-0 sm:top-auto sm:w-[320px]",demo&&demoAttempt?"border-warning ring-2 ring-warning/30":"border-border")}>
-                  <div className="flex items-center justify-between border-b border-border px-3 py-2">
-                    {!demo&&<span className="text-sm font-semibold">Notifications</span>}
-                    <button className="ml-auto text-xs text-primary hover:underline" onClick={() => setReadNotices(new Set(notices.map(n=>n.id)))}>Mark all as read</button>
-                  </div>
+                  {!demo&&<div className="border-b border-border px-3 py-2"><span className="text-sm font-semibold">Notifications</span></div>}
                   {!demo&&<div className="border-b border-border px-3 py-2"><p className="text-xs font-medium text-info">{journalReport.source==="manual"?"Manual journal":journalReport.mt5Account?`${journalReport.mt5Account.mt5_login} · ${journalReport.mt5Account.mt5_server}`:"Selected broker account"}</p></div>}
                   {!notices.length&&<p className="p-3 text-xs text-muted-foreground">No notifications for this account.</p>}{notices.map(n => (
                     <div key={n.id} className="flex gap-2 border-b border-border px-3 py-2 last:border-0">
-                      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", !readNotices.has(n.id) ? "bg-primary" : "bg-transparent")} />
-                      <div className="min-w-0 flex-1"><p className={cn("text-sm font-medium",n.tone)}>{n.title}</p><p className="text-xs text-muted-foreground">{n.sub}</p></div>
-                      <span className="max-w-16 shrink-0 text-right text-[9px] leading-4 text-muted-foreground">{n.ago}</span>
+                      <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />
+                      <div className="min-w-0 flex-1"><p className={cn("text-sm font-medium",n.tone)}>{n.title}</p><p className="text-xs text-muted-foreground">{n.sub}</p><p className="mt-1 text-[9px] leading-4 text-muted-foreground">{n.ago}</p></div>
                     </div>
                   ))}
                 </div>
