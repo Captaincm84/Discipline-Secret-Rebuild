@@ -325,7 +325,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                 {unread > 0 && <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-loss text-[10px] font-semibold">{unread}</span>}
               </button>
               {notifOpen && (
-                <div className={cn("absolute right-0 mt-1 w-[min(340px,85vw)] max-h-[65vh] overflow-y-auto rounded-md border bg-popover shadow-lg",demo&&demoAttempt?"border-warning ring-2 ring-warning/30":"border-border")}>
+                <div className={cn("fixed right-3 top-14 mt-1 w-[min(340px,calc(100vw-1.5rem))] max-h-[65vh] overflow-y-auto rounded-md border bg-popover shadow-lg sm:absolute sm:right-0 sm:top-auto sm:w-[340px]",demo&&demoAttempt?"border-warning ring-2 ring-warning/30":"border-border")}>
                   <div className="flex items-center justify-between border-b border-border px-3 py-2">
                     <span className="text-sm font-semibold">Notifications</span>
                     <button className="text-xs text-primary hover:underline" onClick={() => setReadNotices(new Set(notices.map(n=>n.id)))}>Mark all as read</button>
