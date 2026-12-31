@@ -211,7 +211,7 @@ export function Journal({ onNavigate }: { onNavigate?: (page: "Membership" | "Se
         { label: "P&L (Overall)", value: formatMoney(allRows.reduce((sum, row) => sum + row.profit, 0)), tone: allRows.reduce((sum, row) => sum + row.profit, 0) > 0 ? "text-profit" : allRows.reduce((sum, row) => sum + row.profit, 0) < 0 ? "text-loss" : "" },
         { label: "Total Win/Loss", value: <><span className="text-profit">{allWins}</span><span className="text-muted-foreground"> / </span><span className="text-loss">{allLosses}</span><span className="text-muted-foreground"> ={allRows.filter(isJournalTradeEntered).length}</span></> },
         { label: "Win Rate", value: `${winRate.toFixed(1)}%`, tone: allRows.length ? "text-profit" : "" },
-        { label: "Profit / Loss ($)", value: <><span className="text-profit">{formatMoney(totalWins)}</span><span className="text-muted-foreground"> / </span><span className="text-loss">{formatMoney(totalLosses)}</span></> },
+        { label: "Profit / Loss ($)", value: <><span className="text-profit">{formatMoney(totalWins)}</span><span className="text-muted-foreground"> / </span><span className="text-loss">{formatMoney(-totalLosses)}</span></> },
       ].map(({ label, value, tone = "" }) => <div key={label} className="min-w-0 rounded-lg border border-border bg-card px-3 py-2"><p className="text-xs text-muted-foreground">{label}</p><p className={cn("mt-1 truncate text-base tabular-nums", !label.startsWith("Current Balance") && "font-semibold", tone)}>{value}</p></div>)}
     </div>
 

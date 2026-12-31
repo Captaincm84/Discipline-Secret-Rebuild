@@ -32,7 +32,7 @@ export function demoWorkspace(){
  };
 }
 let lastDemoWarning=0;
-export function warnDemoReadOnly(){if(Date.now()-lastDemoWarning<500)return;lastDemoWarning=Date.now();queueMicrotask(()=>window.dispatchEvent(new Event("discipline-demo-readonly")));}
+export function warnDemoReadOnly(){if(Date.now()-lastDemoWarning<500)return;lastDemoWarning=Date.now();window.setTimeout(()=>window.dispatchEvent(new Event("discipline-demo-readonly")),0);}
 /** View controls remain interactive; demo mutations never reach page handlers. */
 export function DemoBoundary({children}:{children:ReactNode}) {
  const {demo}=useDemo();
