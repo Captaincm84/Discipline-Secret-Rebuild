@@ -21,3 +21,10 @@ First-time visitors on a signed-in account start with Demo enabled; existing wor
 The fixed manual sample and Demo opening date (December 28, 2026) share 10 trades, net +237, and examples of Quick Trade, Loss Recovery, Revenge, Overtrading and Exceed. Other demo dates keep their original three trades; seven appended trades have zero net P&L so the original positive/negative day totals remain intact. The tracker meter honestly reflects the new warning examples, even on profitable days. Existing real manual trades are preserved during sample migration.
 
 The free ZenQuotes feed requires attribution: the long attribution is reduced to a small ZenQuotes link, not removed. Unread quotes blink until opened, separately for each morning/night slot.
+
+## Google account selection and chart dialogs
+The Google OAuth request explicitly includes `prompt=select_account` on desktop and mobile. Google controls the final account chooser UI; an existing browser account can still affect its presentation. The PKCE and callback origin flow remains in place.
+
+Chart search, indicator selection and chart style/timeframe controls use local UI with Close, outside-click, iframe-focus and Escape dismissal. The embedded top toolbar and legend are hidden to avoid duplicate symbol/OHLC text and unmanaged native search dialogs. Chart branding remains part of the free TradingView widget.
+
+Watchlist numeric cells align right in fixed columns and display two decimal places, including compact volumes. Calculations and feed values keep their original precision.

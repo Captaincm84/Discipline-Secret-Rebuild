@@ -50,7 +50,7 @@ export const supabaseAuth = {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
     const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
     sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier);
-    const query = new URLSearchParams({ provider: "google", redirect_to: window.location.origin, apikey: supabaseAnonKey, code_challenge: challenge, code_challenge_method: "s256" });
+    const query = new URLSearchParams({ provider: "google", prompt: "select_account", redirect_to: window.location.origin, apikey: supabaseAnonKey, code_challenge: challenge, code_challenge_method: "s256" });
     window.location.assign(`${supabaseUrl}/auth/v1/authorize?${query}`);
   },
   async exchangeGoogleCode(code: string) {

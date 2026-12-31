@@ -1,0 +1,3 @@
+export function GoogleSignInButton({onClick,disabled=false,className=""}:{onClick?:()=>void;disabled?:boolean;className?:string}){
+ return <button type="button" disabled={disabled} onClick={onClick} className={"flex min-h-10 w-full items-center justify-center gap-2 rounded-sm border border-[#c6d2e1] bg-[#f4f8ff] px-4 py-2 text-sm font-medium text-[#172a43] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 "+className}><img src="/Google__G__logo.svg.webp" alt="" aria-hidden="true" width="18" height="18" className="size-[18px] shrink-0 object-contain"/>Continue with Google</button>;
+}

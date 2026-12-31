@@ -5,7 +5,7 @@ import {withJournalSample} from '../src/lib/journal-sample.ts';
 import {createDemoJournal,DEMO_DATE} from '../src/lib/demo-data.ts';
 import {tradingBehaviour} from '../src/lib/trading-behaviour.ts';
 import {initialDemoChoice} from '../src/lib/demo-preference.ts';
-import {localSymbolSuggestions,parseCryptoTick} from '../src/lib/watchlist-live.ts';
+import {localSymbolSuggestions,parseCryptoTick,formatWatchNumber,formatWatchVolume} from '../src/lib/watchlist-live.ts';
 import {searchWatchSymbols,parseSymbolSearch} from '../server/watchlist-symbols.mjs';
 import {fetchWatchQuotes} from '../server/watchlist-quotes.mjs';
 test('manual sample and opening Demo use identical fixed profitable trades with every requested hint',()=>{
@@ -33,4 +33,8 @@ test('supported intraday feed replaces EOD using the prior close, while unsuppor
  const key='intraday-only-test-key';const fetcher=async url=>String(url).includes('/intraday/')?{ok:true,json:async()=>({data:[{symbol:'LIVETEST',last:115,volume:20,date:'2026-12-31T10:30:00Z'}]})}:{ok:true,json:async()=>({data:[{symbol:'LIVETEST',close:110,volume:10,date:'2026-12-30T00:00:00Z'},{symbol:'LIVETEST',close:100,date:'2026-12-29T00:00:00Z'}]})};
  const live=await fetchWatchQuotes([{market:'US Stocks',symbol:'LIVETEST'}],fetcher,{MARKETSTACK_API_KEY:key},5000);assert.equal(live[0].last,115);assert.equal(live[0].change,5);assert.ok(live[0].source.includes('intraday'));assert.ok(!JSON.stringify(live).includes(key));
  const eod=await fetchWatchQuotes([{market:'US Stocks',symbol:'EODTEST'}],async url=>String(url).includes('/intraday/')?{ok:false,json:async()=>({error:{code:'function_access_restricted'}})}:{ok:true,json:async()=>({data:[{symbol:'EODTEST',close:90,date:'2026-12-30'}]})},{MARKETSTACK_API_KEY:'eod-test-key'},6000);assert.equal(eod[0].last,90);assert.ok(eod[0].source.includes('end of day'));
+});
+
+test('watchlist numbers always retain exactly two displayed decimals',()=>{
+ assert.equal(formatWatchNumber(55.5),'55.50');assert.equal(formatWatchNumber(55.1),'55.10');assert.equal(formatWatchNumber(-.4),'-0.40');assert.equal(formatWatchNumber(null),'—');assert.equal(formatWatchNumber(Infinity),'—');assert.equal(formatWatchVolume(12000),'12.00K');assert.equal(formatWatchVolume(55.5),'55.50');
 });

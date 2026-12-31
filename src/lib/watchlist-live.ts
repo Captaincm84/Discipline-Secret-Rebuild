@@ -12,3 +12,6 @@ export function parseCryptoTick(message:unknown,allowed:string[]){
  if(!d||typeof d.s!=="string"||!allowed.includes(d.s)||![d.c,d.p,d.P,d.v,d.E].every(x=>x!==null&&x!==undefined&&Number.isFinite(Number(x)))||Number(d.c)<=0||!Number.isFinite(new Date(Number(d.E)).getTime()))return null;
  return {symbol:d.s,market:"Crypto" as const,last:Number(d.c),change:Number(d.p),percent:Number(d.P),volume:Number(d.v),at:new Date(Number(d.E)).toISOString(),source:"Binance · live stream"};
 }
+
+export function formatWatchNumber(value?:number|null){return value===undefined||value===null||!Number.isFinite(value)?"—":value.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});}
+export function formatWatchVolume(value?:number|null){return value===undefined||value===null||!Number.isFinite(value)?"—":Intl.NumberFormat("en",{notation:"compact",minimumFractionDigits:2,maximumFractionDigits:2}).format(value);}
