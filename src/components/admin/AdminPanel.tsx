@@ -1,3 +1,4 @@
+import {HintLogicPanel} from "@/components/settings/HintLogicPanel";
 import { usePageTab } from "@/lib/page-navigation";
 import { ContentManager } from "./ContentManager";
 import { useTabSwipe } from "@/lib/tab-swipe";
@@ -52,10 +53,10 @@ function AdminOverview({ onMemberships }: { onMemberships: () => void }) {
   </div>;
 }
 
-type Section = "Overview" | "Memberships" | "Content" | "News";
+type Section = "Overview" | "Memberships" | "Content" | "News" | "Hint Rules";
 export function AdminPanel() {
   const { isAdmin } = useAccess();
-  const [section, setSection] = usePageTab<Section>("Admin Dashboard",["Overview","Memberships","Content","News"],"Overview");
+  const [section, setSection] = usePageTab<Section>("Admin Dashboard",["Overview","Memberships","Content","News","Hint Rules"],"Overview");
   const [saved, setSaved] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -64,7 +65,7 @@ export function AdminPanel() {
   const [price, setPrice] = useState(() => { try { return JSON.parse(localStorage.getItem("discipline.admin.plan-preview.v1") || "{}").price ?? "299"; } catch { return "299"; } });
   const [available, setAvailable] = useState(() => { try { return JSON.parse(localStorage.getItem("discipline.admin.plan-preview.v1") || "{}").available ?? true; } catch { return true; } });
   const [headline, setHeadline] = useState("");
-  const tabs: Section[] = ["Overview", "Memberships", "Content", "News"];
+  const tabs: Section[] = ["Overview", "Memberships", "Content", "News", "Hint Rules"];
   const save = (event: FormEvent) => { event.preventDefault(); setConfirm(true); };
   const confirmSave = () => { if(section==="Memberships"){try{localStorage.setItem("discipline.admin.plan-preview.v1",JSON.stringify({plan,price,available}));setError(false);}catch{setError(true);setConfirm(false);return;}} setConfirm(false); setLoading(true); window.setTimeout(() => { setLoading(false); setSaved("Changes saved in this preview."); }, 700); };
   const chooseSection=(tab:Section)=>{setSection(tab);setSaved("");};
@@ -72,9 +73,10 @@ export function AdminPanel() {
   if (!isAdmin) return null;
   return <div {...swipe} className="tab-swipe-page mx-auto w-full max-w-5xl space-y-4">
     <div className="flex items-start gap-2.5"><span className="mt-0.5 flex size-9 items-center justify-center rounded-lg bg-info/10 text-info"><ShieldCheck className="size-5"/></span><div><h2 className="text-lg font-semibold">Admin Dashboard</h2><p className="text-xs text-muted-foreground">Manage memberships and publish learning content.</p></div></div>
-    <div role="tablist" aria-label="Admin sections" className="mobile-tab-group mobile-tab-four flex gap-2 overflow-x-auto border-b border-border pb-2">{tabs.map((tab)=><button key={tab} role="tab" aria-selected={section===tab} onClick={()=>chooseSection(tab)} className={`shrink-0 rounded-md px-3 py-2 text-sm ${section===tab?"bg-primary text-primary-foreground":"text-muted-foreground hover:bg-surface-alt"}`}>{tab}</button>)}</div>
+    <div role="tablist" aria-label="Admin sections" className="mobile-tab-group flex gap-2 overflow-x-auto border-b border-border pb-2">{tabs.map((tab)=><button key={tab} role="tab" aria-selected={section===tab} onClick={()=>chooseSection(tab)} className={`shrink-0 rounded-md px-3 py-2 text-sm ${section===tab?"bg-primary text-primary-foreground":"text-muted-foreground hover:bg-surface-alt"}`}>{tab}</button>)}</div>
     {section === "Overview" && <AdminOverview onMemberships={() => setSection("Memberships")} />}
     {section === "Memberships" && <form onSubmit={save} className="rounded-lg border border-border bg-card"><header className="border-b border-border px-4 py-3"><h3 className="text-sm font-semibold">Plan Catalog Form</h3><p className="mt-1 text-xs text-muted-foreground">Preview editing only. Changes do not update customer accounts.</p></header><div className="grid gap-3 p-4 sm:grid-cols-2"><label className="space-y-1.5 text-xs font-medium">Plan<select value={plan} onChange={e=>{setPlan(e.target.value);setError(false);setSaved("");}} className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"><option>Pro</option><option>Free</option><option>Elite</option></select></label><label className="space-y-1.5 text-xs font-medium">Monthly Price (INR)<input type="number" min="0" required value={price} onChange={e=>{setPrice(e.target.value);setError(false);setSaved("");}} className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={available} onChange={e=>{setAvailable(e.target.checked);setSaved("");}} className="accent-primary"/>Plan available for selection</label></div><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3"><span className="text-xs text-muted-foreground">Preview only</span><button className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Save Preview</button></div></form>}
+    {section === "Hint Rules" && <HintLogicPanel/>}
     {section === "Content" && <ContentManager/>}
     {section === "News" && <form onSubmit={save} className="rounded-lg border border-border bg-card"><header className="border-b border-border px-4 py-3"><h3 className="text-sm font-semibold">News Form</h3><p className="mt-1 text-xs text-muted-foreground">Compose a sample item. This does not publish or distribute news.</p></header><div className="grid gap-3 p-4 sm:grid-cols-2"><label className="space-y-1.5 text-xs font-medium sm:col-span-2">Headline<input required value={headline} onChange={e=>setHeadline(e.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm" placeholder="Market update headline"/></label><label className="space-y-1.5 text-xs font-medium">Category<select className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm">{["Market","Economy","Company","Education"].map(x=><option key={x}>{x}</option>)}</select></label><label className="space-y-1.5 text-xs font-medium">Priority<select className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"><option>Normal</option><option>Important</option><option>Breaking</option></select></label></div><div className="flex justify-end border-t border-border p-4"><button className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Save News Preview</button></div></form>}
     {loading && <div role="status" className="flex items-center gap-2 rounded-md border border-info/30 bg-info/10 px-3 py-2 text-sm text-info"><LoaderCircle className="size-4 animate-spin"/>Saving preview…</div>}{saved && <p role="status" className="flex items-center gap-2 text-sm text-profit"><Check className="size-4"/>{saved}</p>}

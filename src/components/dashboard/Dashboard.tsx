@@ -158,7 +158,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
     const base="account:"+notificationScope+":"+g.day+":"+g.session;
     const at=Math.max(...journalReport.entries.filter(e=>g.ids.includes(e.trade.id)).map(entryTime));
     if(hintSettings.rules.overtrading.enabled&&g.trades>=hintSettings.rules.overtrading.count&&g.ids.some(id=>noticeBehaviour.overtrading.has(id)))candidates.push({scope:notificationScope,id:base+":trades:"+g.trades,title:`Overtrading warning: ${g.session}`,sub:`${g.trades} entries in this session (warning at ${hintSettings.rules.overtrading.count})`,ago:g.day,tone:"text-warning",at});
-    if(g.losses>=3)candidates.push({scope:notificationScope,id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${g.loss.toFixed(2)} gross loss`,ago:g.day,tone:"text-loss",at});
+    if(g.losses>=3)candidates.push({scope:notificationScope,id:base+":loss:"+g.losses+":"+g.loss,title:"High losses",sub:`${g.session}: ${g.losses} losing trades · ${(-Math.abs(g.loss)).toFixed(2)} gross loss`,ago:g.day,tone:"text-loss",at});
    }
    for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.rapidOvertrading.has(e.trade.id)&&!noticeBehaviour.sessions.some(g=>g.ids.includes(e.trade.id))))candidates.push({scope:notificationScope,id:"rapid-overtrading:"+notificationScope+":"+entry.trade.id,title:`Overtrading warning: ${hintSettings.rules.overtrading.minutes} minutes`,sub:`${entry.trade.symbol} · ${hintSettings.rules.overtrading.count} or later entry in a rolling ${hintSettings.rules.overtrading.minutes}-minute window.`,ago:entry.date,tone:"text-warning",at:entryTime(entry)});
    for(const entry of journalReport.entries.filter(e=>!e.isSample&&noticeBehaviour.qtyExceed.has(e.trade.id)))candidates.push({scope:notificationScope,id:"quantity:"+notificationScope+":"+entry.trade.id,title:"QTY Exceed review",sub:`${entry.trade.symbol} · Quantity ${entry.trade.qty} exceeds the latest reduced quantity baseline for this symbol and trading day; this trade matches your saved result filters.`,ago:entry.date,tone:"text-loss",at:entryTime(entry)});
@@ -319,7 +319,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             {isPreview && !demo && <><label className="sr-only" htmlFor="access-preview">Preview access</label><select id="access-preview" aria-label="Preview access · frontend only" value={role === "Admin" ? "Admin" : plan} onChange={(event) => { const value = event.target.value; if (value === "Admin") setRole("Admin"); else { setRole("Member"); setPlan(value as MembershipPlan); } }} className="max-w-[130px] rounded-md border border-input bg-card px-2 py-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-primary sm:max-w-none"><option value="Free">Preview · Free</option><option value="Pro">Preview · Pro</option><option value="Elite">Preview · Elite</option><option value="Admin">Preview · Admin</option></select></>}
             {showAccountSelector&&<div className="desktop-account-selector hidden min-w-0 text-xs sm:block">{accountSelector}</div>}
           </div>
-          <div className="header-actions flex items-center gap-2"><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{demo?"Demo · Read only":plan}</span>
+          <div className="header-actions flex items-center gap-2"><DailyQuotes/><span className={cn("hidden items-center gap-1 rounded-md border bg-card px-2 py-1.5 text-xs font-medium sm:inline-flex",plan==="Elite"?"border-warning text-warning":"border-border")}><Crown className={cn("size-4",plan==="Elite"?"text-warning":plan==="Free"?"text-muted-foreground":"text-info")}/>{demo?"Demo · Read only":plan}</span>
             {active === "Dashboard" && <div className="desktop-range-control hidden sm:block">{rangePicker}</div>}
             <div className="relative" data-dashboard-popup>
               <button aria-label="Notifications" onClick={() => { setNotifOpen(!notifOpen); setRangeOpen(false); setProfileOpen(false); }}
@@ -363,7 +363,6 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
         {active === "Dashboard" ? (
         <main key={demo?"demo":"live"} className="dashboard-overview space-y-4 p-4 lg:px-12 xl:px-[84px] lg:py-5"><DemoBoundary>
-          <DailyQuotes/>
           <section>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Papertrading P&amp;L</h2>
@@ -427,7 +426,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                   <div className="flex justify-between"><span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-profit" />Win Trades</span><b className="text-profit">{winners.length}</b></div>
                   <div className="flex justify-between"><span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-loss" />Loss Trades</span><b className="text-loss">{losers.length}</b></div>
                   <div className="flex justify-between border-t border-border pt-2 text-xs"><span>Gross Profit · all trades</span><b className="text-profit">{fmt(grossProfit)}</b></div>
-                  <div className="flex justify-between text-xs"><span>Gross Loss · all trades</span><b className="text-loss">{fmt(grossLoss)}</b></div>
+                  <div className="flex justify-between text-xs"><span>Gross Loss · all trades</span><b className="text-loss">{fmt(-grossLoss)}</b></div>
                   <div className="grid grid-cols-2 gap-2 pt-2">
                     <div className="rounded-md bg-profit/15 p-2 text-center"><p className="text-xs text-muted-foreground">Avg Win</p><p className="text-lg font-semibold text-profit">{winners.length ? fmt(winners.reduce((s,r)=>s+r.profit,0)/winners.length) : "—"}</p></div>
                     <div className="rounded-md bg-loss/15 p-2 text-center"><p className="text-xs text-muted-foreground">Avg Loss</p><p className="text-lg font-semibold text-loss">{losers.length ? fmt(losers.reduce((s,r)=>s+r.profit,0)/losers.length) : "—"}</p></div>
@@ -443,7 +442,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                 {([
                   [TrendingUp, "Best Day", bestDayPnl === null ? "—" : fmt(bestDayPnl), bestDayPnl === null ? "" : bestDayPnl > 0 ? "text-profit" : bestDayPnl < 0 ? "text-loss" : ""],
                   [ArrowDownRight, "Worst Day", worstDayPnl === null ? "—" : fmt(worstDayPnl), worstDayPnl === null ? "" : worstDayPnl > 0 ? "text-profit" : worstDayPnl < 0 ? "text-loss" : ""],
-                  [Coins, "Gross Profit", fmt(grossProfit), "text-profit"], [Wallet, "Gross Loss", fmt(grossLoss), "text-loss"],
+                  [Coins, "Gross Profit", fmt(grossProfit), "text-profit"], [Wallet, "Gross Loss", fmt(-grossLoss), "text-loss"],
                   [Sigma, "Profit Factor", profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞", ""],
                   [CalendarDays, "Trading Days", String(allJournalDays.filter(([,entries])=>entries.length).length), ""],                ] as [LucideIcon, string, string, string][]).map(([I, l, v, c]) => (
                   <li key={l} className="flex items-center gap-3 py-2.5"><I className="size-4 text-muted-foreground" strokeWidth={1.75} /><span className="flex-1">{l}</span><span className={cn("font-semibold tabular-nums", c)}>{v}</span></li>
