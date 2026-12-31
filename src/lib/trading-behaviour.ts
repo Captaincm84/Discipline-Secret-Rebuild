@@ -1,6 +1,7 @@
 import type { JournalReportEntry } from "./journal-report";
 export const QUICK_TRADE_MINUTES = 10;
-export const LOSS_RECOVERY_MINUTES = 5;
+export const LOSS_RECOVERY_MINUTES = 10;
+export const REVENGE_MINUTES = 5;
 export const OVERTRADING_MINUTES = 15;
 export const OVERTRADING_TRADE_LIMIT = 3;
 export const SESSION_TRADE_LIMIT = 3;
@@ -23,7 +24,7 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     return { e, stamp, closed };
   })
     .filter(x => Number.isFinite(x.stamp)).sort((a,b) => a.stamp - b.stamp);
-  const quick = new Set<number>(), lossRecovery = new Set<number>(), overtrading = new Set<number>(), rapidOvertrading = new Set<number>(), qtyExceed = new Set<number>();
+  const quick = new Set<number>(), lossRecovery = new Set<number>(), revenge = new Set<number>(), overtrading = new Set<number>(), rapidOvertrading = new Set<number>(), qtyExceed = new Set<number>();
   const sessionCounts = new Map<string,number>();
   const quantities = new Map<string,{smallest:number;previous:number}>();
   let first = 0;
@@ -35,9 +36,9 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
       const entryGap = current.stamp - previous.stamp;
       const bothLost = previous.e.trade.profit < 0 && current.e.trade.profit < 0;
       const previousLoss = Math.abs(previous.e.trade.profit), currentLoss = Math.abs(current.e.trade.profit);
-      const recovery = bothLost && entryGap >= 0 && entryGap < LOSS_RECOVERY_MINUTES * 60000 && currentLoss > previousLoss;
-      if (recovery) lossRecovery.add(current.e.trade.id);
-      else if (bothLost && entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000 && currentLoss < previousLoss) quick.add(current.e.trade.id);
+      if (bothLost && entryGap >= 0 && entryGap < REVENGE_MINUTES * 60000 && currentLoss > previousLoss) revenge.add(current.e.trade.id);
+      else if (bothLost && entryGap >= 0 && entryGap < LOSS_RECOVERY_MINUTES * 60000) lossRecovery.add(current.e.trade.id);
+      else if (previous.e.trade.profit > 0 && current.e.trade.profit < 0 && entryGap >= 0 && entryGap < QUICK_TRADE_MINUTES * 60000) quick.add(current.e.trade.id);
     }
     if (symbol && Number.isFinite(quantity) && quantity > 0) {
       const prior = quantities.get(symbol);
@@ -68,5 +69,5 @@ export function tradingBehaviour(entries: JournalReportEntry[], source: "manual"
     groups.set(key, g);
   }
   const sessions = [...groups.values()].filter(g => g.trades >= SESSION_TRADE_LIMIT || g.losses >= SESSION_LOSS_LIMIT).sort((a,b) => b.day.localeCompare(a.day));
-  return { quick, lossRecovery, overtrading, rapidOvertrading, qtyExceed, sessions };
+  return { quick, lossRecovery, revenge, overtrading, rapidOvertrading, qtyExceed, sessions };
 }

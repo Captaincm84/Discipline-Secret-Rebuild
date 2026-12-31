@@ -5,30 +5,27 @@ import { tradingBehaviour } from "../src/lib/trading-behaviour.ts";
 const manual = (id, time, exitTime, profit, qty = "1", date = "2026-12-22", session = "") =>
   ({ date, trade: { id, time, exitTime, profit, session, qty, symbol:"XAUUSD" } });
 
-test("Quick Trade requires an entry gap under ten minutes and a smaller consecutive loss", () => {
-  const rows=[manual(1,"10:00","",-10),manual(2,"10:09:59","",-5),manual(3,"10:19:59","",-2)];
-  assert.deepEqual([...tradingBehaviour(rows.reverse(),"manual").quick],[2]);
-  for(const profit of [5,0,-5,-20]){
-    assert.equal(tradingBehaviour([manual(1,"10:00","",profit),manual(2,"10:02","",-20)],"manual").quick.size,0);
-  }
+test("Quick Trade requires a previous profit, current loss and entry gap strictly under ten minutes",()=>{
+ const previous=manual(1,"10:00","",10), current=manual(2,"10:09:59","",-20);
+ assert.deepEqual([...tradingBehaviour([previous,current],"manual").quick],[2]);
+ for(const profit of [0,-10])assert.equal(tradingBehaviour([manual(1,"10:00","",profit),current],"manual").quick.size,0);
+ assert.equal(tradingBehaviour([previous,manual(2,"10:10","",-20)],"manual").quick.size,0);
 });
 
-test("Loss Recovery compares entry times under five minutes and larger loss, without exit or quantity requirements", () => {
-  const previous=manual(1,"10:00","",-5,"0.2");
-  const current=manual(2,"10:04:59","",-10,"0.1");
-  const result=tradingBehaviour([previous,current],"manual");
-  assert.deepEqual([...result.lossRecovery],[2]);assert.equal(result.quick.size,0);
-  assert.equal(tradingBehaviour([previous,{...current,trade:{...current.trade,time:"10:05"}}],"manual").lossRecovery.size,0);
-  for(const profit of [5,0,-10])assert.equal(tradingBehaviour([manual(1,"10:00","",profit),current],"manual").lossRecovery.size,0);
+test("Loss Recovery accepts consecutive losses under ten minutes including equal or smaller losses",()=>{
+ for(const loss of [-5,-10,-20]){
+  const result=tradingBehaviour([manual(1,"10:00","",-10),manual(2,"10:05","",loss)],"manual");
+  assert.deepEqual([...result.lossRecovery],[2]);assert.equal(result.quick.size+result.revenge.size,0);
+ }
+ assert.equal(tradingBehaviour([manual(1,"10:00","",-10),manual(2,"10:10","",-20)],"manual").lossRecovery.size,0);
 });
 
-test("Entry hints are exclusive, compare loss magnitudes and omit equal losses or missing entry times", () => {
-  const rows=[manual(1,"10:00","",-10),manual(2,"10:03","",-20),manual(3,"10:06","",-5),manual(4,"10:07","",-5)];
-  const result=tradingBehaviour(rows,"manual");
-  assert.deepEqual([...result.lossRecovery],[2]);assert.deepEqual([...result.quick],[3]);
-  for(const id of result.quick)assert.equal(result.lossRecovery.has(id),false);
-  const missing=tradingBehaviour([manual(1,"","",-10),manual(2,"10:00","",-20)],"manual");
-  assert.equal(missing.quick.size+missing.lossRecovery.size,0);
+test("Revenge takes priority only with a larger consecutive loss and entry gap under five minutes",()=>{
+ const rows=[manual(1,"10:00","",-10),manual(2,"10:04:59","",-20),manual(3,"10:06","",-5),manual(4,"10:07","",-5)];
+ const result=tradingBehaviour(rows,"manual");
+ assert.deepEqual([...result.revenge],[2]);assert.deepEqual([...result.lossRecovery],[3,4]);assert.equal(result.quick.size,0);
+ const all=[...result.quick,...result.lossRecovery,...result.revenge];assert.equal(new Set(all).size,all.length);
+ assert.equal(tradingBehaviour([manual(1,"10:00","",10),manual(2,"10:03","",-20)],"manual").revenge.size,0);
 });
 
 test("QTY Exceed compares earlier smallest or previous quantity and requires current loss", () => {
@@ -69,14 +66,14 @@ test("MT5 uses actual timestamps rather than displayed/reset-day labels", () => 
     {...manual(3,"","",1,"0.2"),openedAt:"2026-12-22T05:15:00Z",closedAt:"2026-12-22T05:16:00Z",entryDay:"2026-12-22"}
   ];
   const result=tradingBehaviour(rows.reverse(),"mt5");
-  assert.deepEqual([...result.quick],[]);assert.deepEqual([...result.lossRecovery],[2]);
+  assert.deepEqual([...result.quick],[]);assert.deepEqual([...result.revenge],[2]);assert.equal(result.lossRecovery.size,0);
   assert.deepEqual([...result.qtyExceed],[2]);assert.deepEqual([...result.overtrading],[3]);
 });
 
 test("Entry loss comparisons cross midnight", () => {
   const rows=[manual(1,"23:55","00:01",-2,"1"),manual(2,"00:04","00:05",-1,"2","2026-12-23")];
   const result=tradingBehaviour(rows,"manual");
-  assert.deepEqual([...result.quick],[2]);assert.deepEqual([...result.lossRecovery],[]);assert.deepEqual([...result.qtyExceed],[2]);
+  assert.deepEqual([...result.quick],[]);assert.deepEqual([...result.lossRecovery],[2]);assert.deepEqual([...result.qtyExceed],[2]);
 });
 
 test("QTY baseline is symbol-scoped, uses earlier trades only and still warns on equal or reduced size above the historical minimum",()=>{

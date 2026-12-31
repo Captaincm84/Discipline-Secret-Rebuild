@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Activity, CandlestickChart, CircleHelp, Maximize2, Minimize2, Search, X } from "lucide-react";
-import { LocalMarketChart } from "./LocalMarketChart";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/access/AccessContext";
 
@@ -99,7 +98,6 @@ function TradingViewEmbed({ symbol, interval }: ChartSettings) {
 
 function ChartCard({ number }: { number: number }) {
   const [fullscreen, setFullscreen] = useState(false);
-  const [legacy,setLegacy]=useState(false);
   useEffect(() => {
     if (!fullscreen) return;
     const previous = document.body.style.overflow;
@@ -111,8 +109,7 @@ function ChartCard({ number }: { number: number }) {
   const [symbol, setSymbol] = useState<string>(symbols[(number - 1) % symbols.length][0]);
   const [query, setQuery] = useState<string>(symbols[(number - 1) % symbols.length][0]);
   const [interval, setInterval] = useState("60");
-  const nativeChart = /^BINANCE:[A-Z0-9]{5,24}$/.test(symbol);
-  const applySymbol = (event: FormEvent) => { event.preventDefault(); const clean = query.trim().toUpperCase(); if (!clean) return; const normalized = clean.includes(":") ? clean : `NSE:${clean.replace(/\s+/g, "")}`; setSymbol(normalized); setQuery(normalized); setLegacy(false); };
+  const applySymbol = (event: FormEvent) => { event.preventDefault(); const clean = query.trim().toUpperCase(); if (!clean) return; const normalized = clean.includes(":") ? clean : `NSE:${clean.replace(/\s+/g, "")}`; setSymbol(normalized); setQuery(normalized); };
   const card = <section role={fullscreen ? "dialog" : undefined} aria-modal={fullscreen || undefined} aria-label={fullscreen ? `Chart ${number} full screen` : undefined}
     className={fullscreen ? "fixed inset-0 z-[110] flex flex-col overflow-auto bg-card p-3 sm:p-5" : "min-w-0 overflow-hidden rounded-lg border border-border bg-card"}>
     <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border p-2">
@@ -125,8 +122,7 @@ function ChartCard({ number }: { number: number }) {
       </div>
     </div>
     <div className={fullscreen ? "min-h-0 flex-1" : undefined}>
-      {!nativeChart ? <TradingViewEmbed symbol={symbol} interval={interval}/> : legacy ? <><button onClick={()=>setLegacy(false)} className="m-2 rounded border border-border px-2 py-1 text-xs">Return to local chart</button><TradingViewEmbed symbol={symbol} interval={interval}/></> :
-        <LocalMarketChart symbol={symbol} interval={interval} fullscreen={fullscreen} legacy={()=>setLegacy(true)}/>}
+      <TradingViewEmbed symbol={symbol} interval={interval}/>
     </div>
   </section>;
   return fullscreen ? <><div className="min-h-[300px]" aria-hidden="true"/>{createPortal(card, document.body)}</> : card;
@@ -146,6 +142,6 @@ export function TradingViewCharts() {
     <div className={cn("grid min-w-0 gap-3", displayPlan === "Free" ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2", displayPlan === "Elite" && "2xl:grid-cols-3")}>
       {Array.from({ length: planInfo.charts }, (_, i) => <ChartCard key={i + 1} number={i + 1} />)}
     </div>
-    <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground"><CircleHelp className="mt-0.5 size-3.5 shrink-0" />Crypto uses Binance. Other instruments use the TradingView widget, which includes its own attribution and may include external links.</p>
+    <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground"><CircleHelp className="mt-0.5 size-3.5 shrink-0" />All charts use the TradingView widget, including crypto. Widgets include their own attribution and may include external links.</p>
   </div>;
 }

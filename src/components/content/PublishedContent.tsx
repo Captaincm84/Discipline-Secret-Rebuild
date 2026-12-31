@@ -69,7 +69,7 @@ function PublishedContentList({ page, search = "", category = "", position = "st
   if (loading && !items.length) return <p role="status" className="text-xs text-muted-foreground">Loading published content…</p>;
   const filtered = positionedContent(items,position).filter(item=>(!category || item.category===category) && `${item.title} ${item.subtitle} ${item.caption}`.toLowerCase().includes(search.toLowerCase()));
   if (!filtered.length) return null;
-  return <section aria-label={`Published ${page} · ${position}`} className="space-y-3"><h2 className="text-lg font-semibold">{position==="end"?"More publications":page === "E-Book Store" ? "E-book catalog" : "Latest publications"}</h2><div className={page === "E-Book Store" ? "grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4 lg:gap-6" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>{filtered.map(item=><PublishedCard key={item.id} item={item} open={()=>setSelected(item)}/>)}</div></section>;
+  return <section aria-label={`Published ${page} · ${position}`} className="space-y-3"><h2 className="text-lg font-semibold">{position==="end"?"More publications":page === "E-Book Store" ? "E-book catalog" : "Latest publications"}</h2><div className={page === "E-Book Store" ? "grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4 lg:gap-6" : page === "Blog" ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>{filtered.map(item=><PublishedCard key={item.id} item={item} open={()=>setSelected(item)}/>)}</div></section>;
 }
 
 export function PublishedContent(props: { page: ContentPage; search?: string; category?: string; position?: "start"|"end" }) {

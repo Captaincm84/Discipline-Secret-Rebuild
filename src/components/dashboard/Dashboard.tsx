@@ -358,7 +358,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
         {demo&&<p role="status" className="border-b border-primary/25 bg-primary/10 px-4 py-2 text-xs text-info">Demo · October–December 2026 sample data (read only). All member features are unlocked for preview; your account is unchanged.</p>}
 
         {active === "Dashboard" ? (
-        <main key={demo?"demo":"live"} className={`space-y-4 ${pageGutter}`}><DemoBoundary>
+        <main key={demo?"demo":"live"} className="dashboard-overview space-y-4 p-4 lg:px-12 xl:px-[84px] lg:py-5"><DemoBoundary>
           <section>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Papertrading P&amp;L</h2>
