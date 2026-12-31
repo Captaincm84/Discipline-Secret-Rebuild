@@ -1,7 +1,7 @@
 # Website integrations
 
 ## Google Analytics
-Set `VITE_GA_MEASUREMENT_ID` (or server `GOOGLE_ANALYTICS_ID`) to your public GA4 measurement ID, for example `G-ABC123DEF4`, in Vercel environment settings and redeploy. No Google password or private key is needed. Without an ID no Google tracking script is loaded. Page views contain only a sanitized page name/path; journal data, account IDs, emails and OAuth codes are not sent. Google Analytics uses cookies under the property configuration; update the site privacy disclosure accordingly.
+The owner-provided public measurement ID `G-035ESJXV9J` is configured for this site. To override it, set `VITE_GA_MEASUREMENT_ID` (or server `GOOGLE_ANALYTICS_ID`) to your public GA4 measurement ID, for example `G-ABC123DEF4`, in Vercel environment settings and redeploy. No Google password or private key is needed. An invalid configured ID prevents the Google tracking script from loading. Page views contain only a sanitized page name/path; journal data, account IDs, emails and OAuth codes are not sent. Google Analytics uses cookies under the property configuration; update the site privacy disclosure accordingly.
 
 ## Watchlist
 `MARKETSTACK_API_KEY` is a server-only Vercel environment variable. Never use a VITE_ prefix. Marketstack tickers and exchange coverage depend on the subscription. Quotes are labelled end of day, not live. Refreshes reuse a server cache. Each ticker can consume provider quota. India example `RELIANCE.NS` must be confirmed against your Marketstack plan's ticker list. Crypto uses Binance public 24-hour ticker data. Forex uses only the selected account's existing read-only MT5 snapshot. Stale prices are labelled. No orders are placed.
