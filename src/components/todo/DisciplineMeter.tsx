@@ -1,3 +1,4 @@
+import {useEffect,useRef} from "react";
 import {isActiveTrackerHabit} from "@/lib/tracker-habits";
 import { CircleAlert } from "lucide-react";
 import {useDemo} from "@/lib/demo";
@@ -6,6 +7,14 @@ import { useJournalReport } from "@/lib/journal-report";
 import { tradingBehaviour } from "@/lib/trading-behaviour";
 import { disciplineScore,journalFillWarnings } from "@/lib/discipline-score";
 export function DisciplineMeter({date}:{date:string}) {
+ const scoreInfo=useRef<HTMLDetailsElement>(null);
+ useEffect(()=>{
+  const closeOutside=(event:PointerEvent)=>{if(event.target instanceof Node&&!scoreInfo.current?.contains(event.target)&&scoreInfo.current)scoreInfo.current.open=false;};
+  const closeEscape=(event:KeyboardEvent)=>{if(event.key==="Escape"&&scoreInfo.current)scoreInfo.current.open=false;};
+  document.addEventListener("pointerdown",closeOutside);document.addEventListener("keydown",closeEscape);
+  return()=>{document.removeEventListener("pointerdown",closeOutside);document.removeEventListener("keydown",closeEscape);};
+ },[]);
+ useEffect(()=>{if(scoreInfo.current)scoreInfo.current.open=false;},[date]);
  const {demo}=useDemo();
  const {data}=useAccountWorkspace(), report=useJournalReport();
  const tasks=(data.tasks||[]) as Array<{date:string;done:boolean}>;
@@ -28,7 +37,7 @@ export function DisciplineMeter({date}:{date:string}) {
    <circle cx="100" cy="91" r="6" fill="#f15b6c"/>
    <text x="100" y="111" textAnchor="middle" fill="currentColor" fontSize="10">{status.score}% · Daily progress</text>
   </svg>
-  <details className="group relative mt-1 text-center text-[10px] text-muted-foreground"><summary className="cursor-pointer text-info">How this score works</summary><div className="absolute left-1/2 top-full z-30 mt-2 w-64 -translate-x-1/2 space-y-2 rounded-lg border border-border bg-card p-3 text-left text-xs shadow-xl"><p>Tasks, water, exercise, good/bad habits, journal warnings and rules/mistakes contribute to the score.</p><p>100% needs every applicable part complete, no bad habits or journal warnings, and positive overall journal P&amp;L.</p><p>If both overall and daily P&amp;L are zero or below, the meter is capped at 49%. A positive day with no overall profit is capped at 69% (Balanced). Overtrading or quantity warnings may lower it further. A quantity warning requires a losing trade above its own trading day and symbol baseline. The first quantity sets the baseline; any quantity reduction resets it to that reduced quantity, even if an older trade was smaller. Quick Trade means a winning trade followed by a losing entry within 10 minutes. Loss Recovery means consecutive losses with entries under 10 minutes apart. Revenge takes priority if consecutive losses grow and entries are under 5 minutes apart. Daily Progress shows tasks, water and exercise separately.</p></div></details>
+  <details ref={scoreInfo} className="group relative mt-1 text-center text-[10px] text-muted-foreground"><summary className="cursor-pointer text-info">How this score works</summary><div className="absolute left-1/2 top-full z-30 mt-2 w-64 -translate-x-1/2 rounded-lg border border-border bg-card p-3 text-left text-xs shadow-xl"><ul className="list-disc space-y-1.5 pl-4"><li>Complete your daily tasks.</li><li>Reach your water goal and finish 5 exercise activities.</li><li>Tick good habits and honestly record bad habits.</li><li>Fill journal Reason, Confirmation and Correction to clear missing-data warnings.</li><li>Review journal alerts: they can lower your score.</li></ul><p className="mt-2 border-t border-border pt-2 text-[11px] leading-4">100% also needs positive overall journal P&amp;L, no bad habits and no journal flags. Without positive overall P&amp;L, the score is capped at 49% (or 69% with a profitable day).</p></div></details>
 
   {missing.length>0&&<div className="group relative flex justify-center"><button type="button" aria-label="Incomplete journal columns" aria-describedby="track-meter-warning" className="rounded-full p-1 text-loss focus-visible:outline-2 focus-visible:outline-loss"><CircleAlert className="size-5 animate-pulse"/></button><div id="track-meter-warning" role="tooltip" className="pointer-events-none absolute top-full z-30 hidden w-64 rounded-lg border border-loss/40 bg-card p-3 text-center text-xs shadow-lg group-hover:block group-focus-within:block"><strong className="text-loss">Complete your journal and tracker</strong><p className="mt-1">{warning}. Fill these columns and your daily habits to make the Track Meter more useful.</p></div></div>}
 

@@ -1,4 +1,4 @@
-export const INHALE_MS = 4000;
+export const INHALE_MS = 5000;
 export const HOLD_MS = 4000;
 export const EXHALE_MS = 6000;
 export const BREATH_MS = INHALE_MS + HOLD_MS + EXHALE_MS;

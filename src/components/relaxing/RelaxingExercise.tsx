@@ -133,7 +133,7 @@ export function RelaxingExercise() {
 
       <div className="relative z-10 mt-5 flex w-full flex-1 flex-col items-center justify-center sm:mt-8">
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {status === "idle" ? "Ready. Inhale for 4 seconds, hold for 4 seconds, and exhale for 6 seconds." : `${phase}, ${countdown} seconds remaining. Cycle ${cycle}. ${status === "paused" ? "Exercise paused." : "Exercise running."}`}
+          {status === "idle" ? "Ready. Inhale for 5 seconds, hold for 4 seconds, and exhale for 6 seconds." : `${phase}, ${countdown} seconds remaining. Cycle ${cycle}. ${status === "paused" ? "Exercise paused." : "Exercise running."}`}
         </p>
         <button type="button" className="relax-breath-orbit relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200"
           aria-label={status === "idle" ? "Start breathing exercise" : status === "paused" ? "Resume breathing exercise" : "Pause breathing exercise"}
