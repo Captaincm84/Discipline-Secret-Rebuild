@@ -306,7 +306,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </div>;
 
   return (
-    <div onPointerDownCapture={unlockTradeAlertSound} onKeyDownCapture={unlockTradeAlertSound} className="flex min-h-screen w-full bg-background text-foreground">
+    <div onPointerDownCapture={unlockTradeAlertSound} onKeyDownCapture={unlockTradeAlertSound} className={`flex min-h-screen w-full bg-background text-foreground ${active === "Mind Reset" ? "" : "page-ambient"}`}>
       <Sidebar accessReady={isAccessReady} plan={plan} isAdmin={isAdmin} active={active} onSelect={selectPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
       <div className="min-w-0 flex-1">
         <header className={`app-header sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur ${headerGutter}`}>

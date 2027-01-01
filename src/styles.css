@@ -553,3 +553,11 @@
 @media(prefers-reduced-motion:reduce) { .quote-unread,.quote-up,.quote-down {animation:none;} }
 
 @media(max-width:639px){.hero-purpose{font-size:clamp(8px,2.5vw,10px);letter-spacing:.035em;}}
+
+/* Shared, quiet ambient surface. Home and Mind Reset retain their own backgrounds. */
+.page-ambient {
+  background-image:
+    radial-gradient(ellipse 70vw 600px at 90% 0%, rgb(61 89 232 / 9%), transparent 75%),
+    radial-gradient(ellipse 60vw 650px at 15% 75%, rgb(133 112 220 / 5%), transparent 75%);
+  background-repeat: no-repeat;
+}
