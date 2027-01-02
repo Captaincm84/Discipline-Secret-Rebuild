@@ -44,7 +44,7 @@ const navMore: [string, LucideIcon][] = [
 const fmt = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(2);
 
 function Card({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <section className={cn("min-w-0 rounded-lg border border-border bg-card p-4", className)}>{children}</section>;
+  return <section className={cn("ds-card min-w-0 rounded-lg border border-border bg-card p-4", className)}>{children}</section>;
 }
 
 function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }: { active: string; onSelect: (s: string) => void; open: boolean; onClose: () => void; isAdmin: boolean; plan: MembershipPlan; accessReady: boolean }) {
@@ -64,7 +64,7 @@ function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }
   return (
     <>
       {open && <div className="fixed inset-0 z-30 bg-background/70 lg:hidden" onClick={onClose} />}
-      <aside className={cn("fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-60 overflow-hidden flex-col border-r border-sidebar-border bg-sidebar p-3 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
+      <aside className={cn("ds-sidebar fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-60 overflow-hidden flex-col border-r border-sidebar-border bg-sidebar p-3 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
         open ? "translate-x-0" : "-translate-x-full")}>
         <div className="mb-4 flex shrink-0 items-center justify-between px-2 py-2">
           <BrandLogo className="sidebar-brand"/>
@@ -83,11 +83,11 @@ function Sidebar({ active, onSelect, open, onClose, isAdmin, plan, accessReady }
 
 function Kpi({ icon: Icon, label, value, sub, tone }: { icon: LucideIcon; label: string; value: string; sub?: string; tone?: "profit" | "loss" }) {
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3">
+    <div className="ds-kpi flex items-start gap-3 rounded-lg border border-border bg-card p-3">
       <Icon className={cn("mt-0.5 size-5 shrink-0", tone === "loss" ? "text-loss" : tone === "profit" ? "text-profit" : "text-muted-foreground")} strokeWidth={1.75} />
       <div className="min-w-0">
-        <p className="truncate text-xs text-muted-foreground">{label}</p>
-        <p className={cn("text-lg font-semibold tabular-nums", tone === "loss" ? "text-loss" : tone === "profit" ? "text-profit" : "text-foreground")}>{value}</p>
+        <p className="ds-kpi-label truncate text-xs text-muted-foreground">{label}</p>
+        <p className={cn("ds-kpi-value text-lg font-semibold tabular-nums", tone === "loss" ? "text-loss" : tone === "profit" ? "text-profit" : "text-foreground")}>{value}</p>
         {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
       </div>
     </div>
@@ -367,7 +367,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
           </section>
           <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Broker accounts</h2><div className="sm:hidden">{rangePicker}</div></div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
             <Kpi icon={Wallet} label={`Current Balance (${balanceCurrency})`} value={formatAccountBalance(currentBalance)} />
             <Kpi icon={BarChart} label="P&L (Overall)" value={allJournalRows.length ? fmt(journalPnl) : "—"} tone={journalPnl < 0 ? "loss" : journalPnl > 0 ? "profit" : undefined} />
@@ -390,13 +390,13 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={chartData} margin={{ left: -16, right: 8, top: 8 }}>
                     <defs><linearGradient id="eq" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--profit)" stopOpacity={0.5} /><stop offset="100%" stopColor="var(--profit)" stopOpacity={0.02} />
+                      <stop offset="0%" stopColor="var(--ds-chart)" stopOpacity={0.5} /><stop offset="100%" stopColor="var(--ds-chart)" stopOpacity={0.02} />
                     </linearGradient></defs>
                     <CartesianGrid stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="d" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} axisLine={false} tickLine={false} interval={0} />
                     <YAxis domain={(["auto", "auto"])} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => v.toLocaleString()} />
                     <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 6, fontSize: 12 }} labelStyle={{ display: "none" }} formatter={(v: number) => [v.toFixed(2), "Equity"]} />
-                    <Area type="monotone" dataKey="v" stroke="var(--profit)" strokeWidth={2} fill="url(#eq)" isAnimationActive={false} />
+                    <Area type="monotone" dataKey="v" stroke="var(--ds-chart)" strokeWidth={2} fill="url(#eq)" isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

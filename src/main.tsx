@@ -27,6 +27,7 @@ import { AccessProvider } from "@/components/access/AccessContext";
 import { AuthGate } from "@/components/auth/AuthGate";
 import { JournalReportProvider } from "@/lib/journal-report";
 import "./styles.css";
+import "./midnight.css";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode><GoogleAnalytics/>
