@@ -107,6 +107,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
   const tracker=useTrackerAccess();
   const [active, setActive] = useDashboardPage();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountSummary,setAccountSummary]=useState<"Broker accounts"|"Papertrading P&L">("Broker accounts");
+  const [performanceView,setPerformanceView]=useState<"Trade Performance"|"My Tasks">("Trade Performance");
   const [range, setRange] = useState<Range>("30");
   const [rangeOpen, setRangeOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -353,19 +355,8 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
 
         {active === "Dashboard" ? (
         <main key={demo?"demo":"live"} className="dashboard-overview space-y-4 p-4 lg:px-12 xl:px-[84px] lg:py-5"><DemoBoundary>
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold">Papertrading P&amp;L</h2>
-              <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open <ArrowRight className="inline size-4"/></button>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi icon={Coins} label="Today's P&L" value={fmt(paperSummary.todayPnl)} tone={paperSummary.todayPnl < 0 ? "loss" : paperSummary.todayPnl > 0 ? "profit" : undefined}/>
-              <Kpi icon={TrendingUp} label="Total P&L" value={fmt(paperSummary.totalPnl)} tone={paperSummary.totalPnl < 0 ? "loss" : paperSummary.totalPnl > 0 ? "profit" : undefined}/>
-              <Kpi icon={ArrowLeftRight} label="Total Trades" value={String(paperSummary.closedTrades)}/>
-              <Kpi icon={Wallet} label="Account equity" value={formatAccountBalance(paperEquity)}/>
-            </div>
-          </section>
-          <section className="space-y-3">
+<div role="tablist" aria-label="Dashboard account summary" className="segmented-control">{(["Broker accounts","Papertrading P&L"] as const).map(name=><button key={name} role="tab" aria-selected={accountSummary===name} onClick={()=>setAccountSummary(name)}>{name}</button>)}</div>
+<div role="tabpanel" aria-label={accountSummary}>{accountSummary==="Broker accounts"?(          <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Broker accounts</h2><div className="sm:hidden">{rangePicker}</div></div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
             <Kpi icon={Coins} label={`Initial Balance (${balanceCurrency})`} value={formatAccountBalance(initialBalance)} />
@@ -378,9 +369,22 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             <Kpi icon={Trophy} label="Win Rate" value={allJournalRows.length ? `${(winners.length / allJournalRows.length * 100).toFixed(1)}%` : "—"} tone={allJournalRows.length ? "profit" : undefined} />
           </div>
           </section>
+):(          <section>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Papertrading P&amp;L</h2>
+              <button onClick={()=>selectPage("Papertrading")} className="text-sm font-medium text-primary">Open <ArrowRight className="inline size-4"/></button>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Kpi icon={Coins} label="Today's P&L" value={fmt(paperSummary.todayPnl)} tone={paperSummary.todayPnl < 0 ? "loss" : paperSummary.todayPnl > 0 ? "profit" : undefined}/>
+              <Kpi icon={TrendingUp} label="Total P&L" value={fmt(paperSummary.totalPnl)} tone={paperSummary.totalPnl < 0 ? "loss" : paperSummary.totalPnl > 0 ? "profit" : undefined}/>
+              <Kpi icon={ArrowLeftRight} label="Total Trades" value={String(paperSummary.closedTrades)}/>
+              <Kpi icon={Wallet} label="Account equity" value={formatAccountBalance(paperEquity)}/>
+            </div>
+          </section>
+)}</div>
 
-          <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_0.9fr]">
-            <Card className="lg:col-span-2 2xl:col-span-1">
+          <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+            <Card className="min-w-0">
               <h2 className="flex items-center gap-2 text-base font-semibold">Account Equity <Info className="size-4 text-muted-foreground" /></h2>
               <div className="mt-1 flex flex-wrap items-center gap-3">
                 <span className="text-3xl font-semibold tabular-nums">{formatAccountBalance(currentBalance)}</span>
@@ -402,7 +406,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
               </div>
             </Card>
 
-            <Card>
+<div className="space-y-3 min-w-0"><div role="tablist" aria-label="Dashboard performance preview" className="segmented-control">{(["Trade Performance","My Tasks"] as const).map(name=><button key={name} role="tab" aria-selected={performanceView===name} onClick={()=>setPerformanceView(name)}>{name}</button>)}</div><div role="tabpanel" aria-label={performanceView}>{performanceView==="Trade Performance"?(            <Card>
               <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">Trade Performance</h2><span className="trading-days-badge">Trading Days: {new Set(allJournalRows.map(row=>row.date)).size}</span></div>
               <div className="mt-2 grid grid-cols-1 items-center gap-4 sm:grid-cols-[auto_1fr]">
                 <div className="relative mx-auto size-36">
@@ -424,21 +428,30 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
                   <div className="grid grid-cols-2 gap-2"><div className="rounded-md bg-profit/10 p-2 text-center"><p className="text-[11px] text-muted-foreground">Best Trade</p><p className="text-sm font-semibold text-profit">{bestTrade ? fmt(bestTrade.profit) : "—"}</p></div><div className="rounded-md bg-loss/10 p-2 text-center"><p className="text-[11px] text-muted-foreground">Worst Trade</p><p className="text-sm font-semibold text-loss">{worstTrade ? fmt(worstTrade.profit) : "—"}</p></div></div>
                 </div>
               </div>
-            </Card>
-
-            <Card>
-              <h2 className="text-base font-semibold">Quick Stats</h2>
-              <ul className="mt-2 divide-y divide-border text-sm">
-                {([
-                  [TrendingUp, "Best Day", bestDayPnl === null ? "—" : fmt(bestDayPnl), bestDayPnl === null ? "" : bestDayPnl > 0 ? "text-profit" : bestDayPnl < 0 ? "text-loss" : ""],
-                  [ArrowDownRight, "Worst Day", worstDayPnl === null ? "—" : fmt(worstDayPnl), worstDayPnl === null ? "" : worstDayPnl > 0 ? "text-profit" : worstDayPnl < 0 ? "text-loss" : ""],
-                  [Coins, "Gross Profit", fmt(grossProfit), "text-profit"], [Wallet, "Gross Loss", fmt(-grossLoss), "text-loss"],
-                  [Sigma, "Profit Factor", profitFactor === null ? "—" : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : "∞", ""],
-                  [CalendarDays, "Trading Days", String(allJournalDays.filter(([,entries])=>entries.length).length), ""],                ] as [LucideIcon, string, string, string][]).map(([I, l, v, c]) => (
-                  <li key={l} className="flex items-center gap-3 py-2.5"><I className="size-4 text-muted-foreground" strokeWidth={1.75} /><span className="flex-1">{l}</span><span className={cn("font-semibold tabular-nums", c)}>{v}</span></li>
-                ))}
+            </Card>):(            <Card className="dashboard-preview-card">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-base font-semibold"><CheckCircle2 className="size-5 text-profit" />My Tasks</h2>
+                <button onClick={() => setActive("Daily Tracker")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
+              </div>
+              <div className="mt-3">
+                <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={workspace.data.water?.[plannerDate]?.goal || 8} exercise={workspace.data.exercise?.[plannerDate] || 0}/>
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">{!demo&&plan==="Free"&&!tracker.access?.paid&&<button onClick={()=>setActive("Daily Tracker")} className="mb-2 block text-info">{tracker.access?.startedAt&&!tracker.allowed?"5-day free trial ended · View tracker":"Daily Tracker · 5-day free trial"}</button>}{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
+              <ul className="mt-2">
+                {shownTasks.slice(0, 3).map((t) => (
+                  <li key={t.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 hover:bg-surface-alt/40">
+                    <button disabled={demo||!tracker.allowed} role="checkbox" aria-checked={t.done} aria-label={t.title}
+                      onClick={() => workspace.update({ tasks: tasks.map(x => x.id === t.id ? { ...x, done: !x.done } : x) })}>
+                      {t.done ? <CheckCircle2 className="size-5 text-profit" /> : <Circle className="size-5 text-muted-foreground" />}
+                    </button>
+                    <span className={cn("min-w-0 flex-1 truncate text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
+                    <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", prioClass[t.priority] || prioClass.Medium)}>{t.priority || "Medium"}</span>
+                    <ChevronRight className="size-4 text-muted-foreground" />
+                  </li>))}{!isPreview && !shownTasks.length && <li className="py-5 text-center text-xs text-muted-foreground">Your tasks will appear here.</li>}
               </ul>
-            </Card>
+            </Card>)}</div></div>
+
+
           </div>
 
           <Card className="p-0">
@@ -476,38 +489,7 @@ export function Dashboard({ renderPage }: { renderPage: (active: DashboardPage, 
             </ul>
           </Card>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card className="dashboard-preview-card">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2"><h2 className="flex items-center gap-2 text-base font-semibold"><Newspaper className="size-5 text-info" />Latest News</h2></div>
-                <button onClick={() => setActive("News")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
-              </div>
-              <LatestNews />
-            </Card>
 
-            <Card className="dashboard-preview-card">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-base font-semibold"><CheckCircle2 className="size-5 text-profit" />My Tasks</h2>
-                <button onClick={() => setActive("Daily Tracker")} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="size-4" /></button>
-              </div>
-              <div className="mt-3">
-                <DailyProgress tasksDone={done} tasksTotal={shownTasks.length} water={workspace.data.water?.[plannerDate]?.count || 0} waterGoal={workspace.data.water?.[plannerDate]?.goal || 8} exercise={workspace.data.exercise?.[plannerDate] || 0}/>
-              </div>
-              <p className="mt-3 text-xs text-muted-foreground">{!demo&&plan==="Free"&&!tracker.access?.paid&&<button onClick={()=>setActive("Daily Tracker")} className="mb-2 block text-info">{tracker.access?.startedAt&&!tracker.allowed?"5-day free trial ended · View tracker":"Daily Tracker · 5-day free trial"}</button>}{shownTasks.length ? `${done} of ${shownTasks.length} tasks completed` : "No tasks yet"}</p>
-              <ul className="mt-2">
-                {shownTasks.slice(0, 3).map((t) => (
-                  <li key={t.id} className="flex items-center gap-3 rounded-md px-1 py-1.5 hover:bg-surface-alt/40">
-                    <button disabled={demo||!tracker.allowed} role="checkbox" aria-checked={t.done} aria-label={t.title}
-                      onClick={() => workspace.update({ tasks: tasks.map(x => x.id === t.id ? { ...x, done: !x.done } : x) })}>
-                      {t.done ? <CheckCircle2 className="size-5 text-profit" /> : <Circle className="size-5 text-muted-foreground" />}
-                    </button>
-                    <span className={cn("min-w-0 flex-1 truncate text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
-                    <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", prioClass[t.priority] || prioClass.Medium)}>{t.priority || "Medium"}</span>
-                    <ChevronRight className="size-4 text-muted-foreground" />
-                  </li>))}{!isPreview && !shownTasks.length && <li className="py-5 text-center text-xs text-muted-foreground">Your tasks will appear here.</li>}
-              </ul>
-            </Card>
-          </div>
         </DemoBoundary></main>
         ) : (
           <main key={demo?"demo":"live"} className={`space-y-4 ${pageGutter}`}><DemoBoundary>{["Admin Dashboard","Tutorials","AI Analysis"].includes(active)&&!isAccessReady?<p role="status" className="text-sm text-muted-foreground">Checking access…</p>:active === "Admin Dashboard" && !isAdmin ? null : renderPage(active as DashboardPage, (page) => selectPage(page))}</DemoBoundary></main>

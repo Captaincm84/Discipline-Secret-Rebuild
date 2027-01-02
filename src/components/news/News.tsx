@@ -110,7 +110,7 @@ export function News() {
   const [selected, setSelected] = usePageTab<typeof tabs[number]>("News",tabs,"News");
   const swipe=useTabSwipe(tabs,selected,setSelected);
   return <section className="tab-swipe-page min-w-0 space-y-4 lg:mx-[10%]">
-    <div role="tablist" aria-label="News sections" className="mobile-tab-group swipe-tabs rounded-md border border-border bg-card">
+    <div role="tablist" aria-label="News sections" className="segmented-control mobile-tab-group swipe-tabs rounded-md border border-border bg-card">
       {tabs.map(tab => <button key={tab} role="tab" aria-selected={selected === tab} onClick={() => setSelected(tab)} className={cn("shrink-0 border-b-2 px-4 py-3 text-sm font-medium", selected === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}
     </div>
     <div {...swipe} className="news-tab-panel" role="tabpanel" aria-label={selected}>

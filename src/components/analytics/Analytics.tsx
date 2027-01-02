@@ -45,11 +45,9 @@ function Metric({ label, value, tone = "" }: { label: string; value: React.React
 }
 type SummaryItemData = { label: string; value: React.ReactNode; tone?: "profit" | "loss"; detail?: React.ReactNode };
 function SummaryGroup({ title, description, accent, border, items }: { title: string; description: string; accent: string; border: string; items: SummaryItemData[] }) {
-  return <section className={cn("grid min-w-0 gap-3 rounded-lg border bg-background/40 p-3 sm:p-4 lg:grid-cols-[176px_minmax(0,1fr)]", border)}>
-    <div className="flex flex-col justify-center lg:border-r lg:border-border lg:pr-4"><h3 className={cn("text-sm font-semibold sm:text-base", accent)}>{title}</h3><p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{description}</p></div>
-    <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">{items.map((item) => <div key={item.label} className="min-w-0 rounded-md border border-border bg-card px-2.5 py-2.5 sm:px-3">
-      <p className="truncate text-[10px] text-muted-foreground sm:text-xs">{item.label}</p><p className={cn("mt-1 truncate text-sm font-semibold tabular-nums sm:text-lg", item.tone === "profit" ? "text-profit" : item.tone === "loss" ? "text-loss" : "text-foreground")}>{item.value}</p>{item.detail && <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{item.detail}</p>}
-    </div>)}</div>
+  return <section className="summary-group">
+    <div className="summary-group-heading"><span aria-hidden="true" className={cn("summary-accent",accent)}/><div><h3 className="text-base font-semibold">{title}</h3><p className="mt-1 text-xs text-muted-foreground">{description}</p></div></div>
+    <div className="summary-metrics">{items.map(item=><div key={item.label} className="summary-metric"><p className="text-xs text-muted-foreground">{item.label}</p><p className={cn("mt-2 text-xl font-semibold tabular-nums",item.tone==="profit"?"text-profit":item.tone==="loss"?"text-loss":"text-foreground")}>{item.value}</p>{item.detail&&<p className="mt-1 text-[10px] text-muted-foreground">{item.detail}</p>}</div>)}</div>
   </section>;
 }
 function MonthNav({ value, onChange }: { value: Date; onChange: (next: Date) => void }) {
@@ -216,7 +214,7 @@ export function Analytics({ onMembership, onOpenJournal }: { onMembership?: () =
   return <div {...swipe} className="tab-swipe-page analytics-page space-y-4 lg:px-16 xl:px-24">
     {report.entries.some(entry => entry.isSample) && <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">{demo?"Demo · 12 sample days each in October, November and December 2026. Your actual records are unchanged.":"Sample trades are included for demonstration. Clear Sample Data in Journal to remove them from analytics."}</p>}
     <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-between">
-      <div role="tablist" aria-label="Analytics views" className="mobile-tab-group swipe-tabs basis-full min-w-0 flex-1 border-b border-border sm:basis-auto">
+      <div role="tablist" aria-label="Analytics views" className="segmented-control mobile-tab-group swipe-tabs basis-full min-w-0 flex-1 border-b border-border sm:basis-auto">
         {tabs.map((tab) => <button key={tab} role="tab" aria-selected={active === tab} onClick={() => chooseTab(tab)} className={cn("shrink-0 border-b-2 px-3 py-2.5 text-center text-[11px] font-medium leading-tight sm:shrink-0 sm:px-5 sm:py-3 sm:text-sm", active === tab ? "border-info text-info" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab}</button>)}
       </div>
       <div role="group" aria-label="Analytics date and export" className="analytics-toolbar-actions"><MonthNav value={month} onChange={setMonth} /><button onClick={exportData} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 py-2 text-xs font-medium hover:bg-surface-alt"><Download className="size-3.5" />Export Data</button></div>

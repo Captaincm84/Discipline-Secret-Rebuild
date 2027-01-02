@@ -134,7 +134,7 @@ export function Settings({ onNavigate }: { onNavigate?: (page: "Membership" | "H
   const chooseTab=(label:Tab)=>{if (label === "Integrations" && !isAdmin && plan !== "Elite") { setLockedIntegrations(true); return; } setActiveTab(label); setMessage("");};
   const swipe=useTabSwipe(tabItems,activeTab,chooseTab);
   return <div {...swipe} className="tab-swipe-page mx-auto w-full max-w-5xl space-y-4">
-    <div role="tablist" aria-label="Settings sections" className="flex w-full min-w-0 flex-nowrap gap-0.5 border-b border-border pb-2 sm:gap-2">
+    <div role="tablist" aria-label="Settings sections" className="segmented-control flex w-full min-w-0 flex-nowrap gap-0.5 border-b border-border pb-2 sm:gap-2">
       {tabItems.map((label) => <button key={label} role="tab" aria-selected={activeTab === label} onClick={() => chooseTab(label)} className={`inline-flex min-w-0 flex-auto items-center justify-center whitespace-nowrap rounded-md px-1.5 py-2 text-[10px] font-medium transition-colors min-[375px]:text-[11px] sm:flex-none sm:px-3 sm:text-sm ${activeTab === label ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-alt hover:text-foreground"}`}>{label}</button>)}
     </div>
 

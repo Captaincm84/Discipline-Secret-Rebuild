@@ -412,7 +412,7 @@ export function TradingSimulatorPage() {
 
   return <div {...swipe} className="tab-swipe-page min-w-0 space-y-4">
     {demo&&<p className="text-xs text-info">Sample paper account and synthetic candles · read only.</p>}
-    <nav aria-label="Papertrading sections" className="paper-section-tabs swipe-tabs border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`shrink-0 whitespace-nowrap px-3 py-2.5 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
+    <nav aria-label="Papertrading sections" className="segmented-control paper-section-tabs swipe-tabs border-b border-border">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} aria-current={tab===value?"page":undefined} className={`shrink-0 whitespace-nowrap px-3 py-2.5 text-sm ${tab===value?"border-b-2 border-primary font-semibold":"text-muted-foreground"}`}>{label}</button>)}</nav>
 
     {tab === "dashboard" && <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card p-4"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h2 className="text-sm font-semibold sm:text-base">Paper account overview</h2><p className="mt-1 text-sm text-muted-foreground">{symbol} · {loading?"Updating market mark…":`Mark ${money(mark)}`}</p></div><button onClick={()=>setTab("trade")} className="shrink-0 whitespace-nowrap rounded-md bg-primary px-2 py-1.5 text-[10px] font-semibold text-primary-foreground sm:px-4 sm:py-2 sm:text-sm">Open paper trade</button></div>

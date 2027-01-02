@@ -65,7 +65,7 @@ export function MarketOverview() {
   const [symbol, setSymbol] = useState<string>("OANDA:XAUUSD");
   const [query, setQuery] = useState("");
   return <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-[#0b0e11]">
-    <div role="tablist" aria-label="Market widgets" className="flex overflow-x-auto border-b border-border bg-[#131722] px-2">
+    <div role="tablist" aria-label="Market widgets" className="segmented-control flex overflow-x-auto border-b border-border bg-[#131722] px-2">
       {widgets.map((widget, index) => <button key={widget.script} id={`market-tab-${index}`} role="tab" aria-selected={selected === index} aria-controls="market-widget" onClick={() => setSelected(index)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-medium ${selected === index ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{widget.title}</button>)}
     </div>
     <div id="market-widget" role="tabpanel" aria-labelledby={`market-tab-${selected}`}>

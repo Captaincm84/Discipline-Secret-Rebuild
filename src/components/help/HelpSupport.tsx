@@ -38,7 +38,7 @@ export function HelpSupport({ onMembership }: { onMembership: () => void }) {
   const [active, setActive] = useState<HelpTab>("Contact");
   const swipe=useTabSwipe(tabs.map(t=>t.name),active,setActive);
   return <div {...swipe} className="tab-swipe-page space-y-4">
-    <div role="tablist" aria-label="Help and Support sections" className="mobile-tab-group swipe-tabs rounded-lg border border-border bg-card p-1 lg:mx-auto lg:max-w-3xl">{tabs.map(({ name, icon: Icon }) => <button key={name} role="tab" aria-selected={active === name} onClick={() => setActive(name)} className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold transition-colors sm:gap-2 sm:text-sm", active === name ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-alt hover:text-foreground")}><Icon className="size-4"/>{name === "Terms" ? "Terms" : name}</button>)}</div>
+    <div role="tablist" aria-label="Help and Support sections" className="segmented-control mobile-tab-group swipe-tabs rounded-lg border border-border bg-card p-1 lg:mx-auto lg:max-w-3xl">{tabs.map(({ name, icon: Icon }) => <button key={name} role="tab" aria-selected={active === name} onClick={() => setActive(name)} className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold transition-colors sm:gap-2 sm:text-sm", active === name ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-alt hover:text-foreground")}><Icon className="size-4"/>{name === "Terms" ? "Terms" : name}</button>)}</div>
     <div role="tabpanel">{active === "Contact" ? <ContactPanel/> : active === "FAQ" ? <FAQPanel onMembership={onMembership}/> : <TermsPanel/>}</div>
   </div>;
 }
