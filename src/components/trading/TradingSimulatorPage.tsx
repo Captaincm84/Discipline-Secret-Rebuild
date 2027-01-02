@@ -464,9 +464,9 @@ export function TradingSimulatorPage() {
       <p className="mt-2 text-[11px] text-muted-foreground">Buying power <span className="text-info">{money(buyingPower)}</span> · Max new quantity <span className="text-info">{maxOpenQuantity.toLocaleString("en-IN",{maximumFractionDigits:8})}</span></p>
       {orderError&&<p role="alert" className="mt-3 text-xs font-semibold text-loss">{orderError}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button disabled={demo || !last || !canTrade} onClick={()=>trade("Buy")} className="ds-buy rounded-md px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
+        <button disabled={demo || !last || !canTrade} onClick={()=>trade("Buy")} className="rounded-md bg-profit px-5 py-2 font-semibold text-white disabled:opacity-50">Buy</button>
         <button disabled={demo || !last || !canTrade} onClick={()=>trade("Sell")} className="rounded-md border border-loss px-5 py-2 font-semibold text-loss disabled:opacity-50">Sell</button>
-        <button disabled={demo || !last || !canTrade || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="ds-sell rounded-md px-5 py-2 font-semibold text-white disabled:opacity-50">Exit</button>
+        <button disabled={demo || !last || !canTrade || Math.abs(ledger.units)<1e-10} onClick={exitTrade} className="rounded-md bg-loss px-5 py-2 font-semibold text-white disabled:opacity-50">Exit</button>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         {pending && <button type="button" onClick={()=>{update({paperPendingEntries:Object.fromEntries(Object.entries(data.paperPendingEntries||{}).filter(([key])=>key!==id))});setMessage("Pending paper entry cancelled.");}} className="rounded-md border border-border px-3 py-2 text-xs">Cancel pending entry</button>}

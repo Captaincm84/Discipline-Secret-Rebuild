@@ -61,7 +61,7 @@ export function LandingPage({signedIn,onPrimary,onSignIn}:{signedIn:boolean;onPr
       </div>}
     </nav>
   </header>
-  <main id="top" className="midnight-home">
+  <main id="top" style={{backgroundImage:"radial-gradient(ellipse at 85% 8%, #3D59E812, transparent 42%), linear-gradient(155deg, #131317, #171821 60%, #131317)"}}>
    <MarketTicker/>
    <section className="mx-auto grid max-w-7xl items-center gap-8 px-5 pb-12 pt-5 sm:px-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-start lg:gap-10 lg:pb-16 lg:pt-8">
     <div className={`mx-auto max-w-xl text-center lg:col-start-1 lg:row-start-1 lg:mx-0 lg:text-left`}><p className="hero-purpose mb-3 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-info sm:text-xs"><Activity className="hidden size-4 sm:block"/><span><span className="whitespace-nowrap">Trading Intelligence. Behaviour Analysis.</span><span className="block sm:inline"> Life Discipline</span></span></p><h1 className="text-4xl font-bold leading-[1.12] tracking-tight sm:text-5xl lg:text-6xl">Understand <span className="text-info">yourself.</span><br/>Improve every day.</h1><p className="mx-auto mt-4 max-w-lg text-base leading-7 text-muted-foreground sm:text-lg lg:mx-0">Understand your trading patterns and build better habits with your own journal. Let’s make trading simple—trust the process.</p><div className="hidden sm:flex sm:flex-col sm:items-center lg:items-start">{heroAction}</div></div>
